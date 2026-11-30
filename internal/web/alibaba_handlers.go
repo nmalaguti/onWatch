@@ -126,6 +126,8 @@ func (h *Handler) defaultAlibabaAccountID() int64 {
 type alibabaAccountMetadata struct {
 	Cookies string `json:"cookies,omitempty"`
 	Region  string `json:"region,omitempty"`
+	// Site is the storefront ("alibaba" or "qwencloud"); empty means Model Studio.
+	Site string `json:"site,omitempty"`
 }
 
 func parseAlibabaAccountMetadata(raw string) alibabaAccountMetadata {
@@ -290,6 +292,9 @@ func (h *Handler) alibabaAccountsList(w http.ResponseWriter, _ *http.Request) {
 		if meta.Region != "" {
 			entry["region"] = meta.Region
 		}
+		if meta.Site != "" {
+			entry["site"] = meta.Site
+		}
 		if acc.DeletedAt != nil {
 			entry["deletedAt"] = acc.DeletedAt.Format(time.RFC3339)
 		}
@@ -304,17 +309,24 @@ func (h *Handler) alibabaAccountsList(w http.ResponseWriter, _ *http.Request) {
 // unrelated sites. Cookie-header pastes are normalised through
 // ParseAlibabaCookies so a leading "Cookie:" prefix is stripped.
 func normalizeAlibabaCookiesInput(raw string) (string, string) {
+	return normalizeAlibabaCookiesInputForSite(api.AlibabaSiteModelStudio, raw)
+}
+
+// normalizeAlibabaCookiesInputForSite is normalizeAlibabaCookiesInput for one
+// storefront: Netscape exports keep only that site's cookie domain.
+func normalizeAlibabaCookiesInputForSite(site api.AlibabaSite, raw string) (string, string) {
 	if len(raw) > alibabaMaxCookieBytes {
 		return "", "cookies are too large"
 	}
 	raw = strings.TrimSpace(raw)
-	filtered, err := api.FilterAlibabaCookies(raw)
+	noCookies := "no cookies found: paste a Cookie header or a Netscape cookies.txt export with " + site.Label + " cookies"
+	filtered, err := api.FilterAlibabaCookiesForSite(site, raw)
 	if err != nil {
-		return "", "no cookies found: paste a Cookie header or a Netscape cookies.txt export with Alibaba console cookies"
+		return "", noCookies
 	}
 	parsed := api.ParseAlibabaCookies(filtered)
 	if parsed == "" {
-		return "", "no cookies found: paste a Cookie header or a Netscape cookies.txt export with Alibaba console cookies"
+		return "", noCookies
 	}
 	if api.AlibabaCookiesAreNetscape(filtered) {
 		return filtered, ""
@@ -327,9 +339,15 @@ func (h *Handler) alibabaAccountCreate(w http.ResponseWriter, r *http.Request) {
 		Name    string `json:"name"`
 		Cookies string `json:"cookies"`
 		Region  string `json:"region"`
+		Site    string `json:"site"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*alibabaMaxCookieBytes)).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	site, ok := api.AlibabaSiteByName(req.Site)
+	if !ok {
+		respondError(w, http.StatusBadRequest, "invalid site")
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
@@ -347,8 +365,11 @@ func (h *Handler) alibabaAccountCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	meta := alibabaAccountMetadata{Region: req.Region}
+	if strings.TrimSpace(req.Site) != "" {
+		meta.Site = site.Name
+	}
 	if strings.TrimSpace(req.Cookies) != "" {
-		cookies, msg := normalizeAlibabaCookiesInput(req.Cookies)
+		cookies, msg := normalizeAlibabaCookiesInputForSite(site, req.Cookies)
 		if msg != "" {
 			respondError(w, http.StatusBadRequest, msg)
 			return
@@ -367,7 +388,7 @@ func (h *Handler) alibabaAccountCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if meta.Cookies != "" || meta.Region != "" {
+	if meta.Cookies != "" || meta.Region != "" || meta.Site != "" {
 		metaJSON, _ := json.Marshal(meta)
 		if err := h.store.UpdateProviderAccountMetadata(acc.ID, string(metaJSON)); err != nil {
 			h.logger.Error("failed to update Alibaba account metadata", "error", err)
@@ -402,6 +423,7 @@ func (h *Handler) alibabaAccountUpdate(w http.ResponseWriter, r *http.Request) {
 		Name    *string `json:"name"`
 		Cookies *string `json:"cookies"`
 		Region  *string `json:"region"`
+		Site    *string `json:"site"`
 		Restore *bool   `json:"restore"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*alibabaMaxCookieBytes)).Decode(&req); err != nil {
@@ -423,8 +445,22 @@ func (h *Handler) alibabaAccountUpdate(w http.ResponseWriter, r *http.Request) {
 	// the account half updated.
 	meta := parseAlibabaAccountMetadata(acc.Metadata)
 	metaChanged := false
+	if req.Site != nil {
+		newSite, ok := api.AlibabaSiteByName(*req.Site)
+		if !ok {
+			respondError(w, http.StatusBadRequest, "invalid site")
+			return
+		}
+		meta.Site = ""
+		if strings.TrimSpace(*req.Site) != "" {
+			meta.Site = newSite.Name
+		}
+		metaChanged = true
+	}
+	// Cookies are filtered for the account's (possibly just changed) site.
+	site, _ := api.AlibabaSiteByName(meta.Site)
 	if req.Cookies != nil && strings.TrimSpace(*req.Cookies) != "" {
-		cookies, msg := normalizeAlibabaCookiesInput(*req.Cookies)
+		cookies, msg := normalizeAlibabaCookiesInputForSite(site, *req.Cookies)
 		if msg != "" {
 			respondError(w, http.StatusBadRequest, msg)
 			return

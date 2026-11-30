@@ -13201,6 +13201,7 @@ async function openProviderSettingsModal(providerKey) {
     accountsHTML += '<div class="settings-fields">';
     accountsHTML += '<div class="settings-field"><label for="alibaba-new-name">Account Name</label><input type="text" id="alibaba-new-name" class="settings-input" placeholder="e.g. work, personal" /></div>';
     accountsHTML += '<div class="settings-field"><label for="alibaba-new-key">Session Cookies</label><textarea id="alibaba-new-key" class="settings-input" rows="4" placeholder="Paste the Cookie header value or a Netscape cookies.txt export" autocomplete="off" spellcheck="false"></textarea></div>';
+    accountsHTML += '<div class="settings-field"><label for="alibaba-new-site">Site</label><select id="alibaba-new-site" class="settings-input"><option value="alibaba">Alibaba Cloud Model Studio</option><option value="qwencloud">QwenCloud</option></select></div>';
     accountsHTML += '<div class="settings-field"><label for="alibaba-new-region">Region</label><input type="text" id="alibaba-new-region" class="settings-input" value="ap-southeast-1" placeholder="ap-southeast-1" autocomplete="off" /></div>';
     accountsHTML += '</div>';
     accountsHTML += '<div style="display:flex;gap:8px;margin-top:8px">';
@@ -13221,12 +13222,13 @@ async function openProviderSettingsModal(providerKey) {
         const name = document.getElementById('alibaba-new-name')?.value?.trim();
         const apiKey = document.getElementById('alibaba-new-key')?.value?.trim();
         const region = document.getElementById('alibaba-new-region')?.value?.trim() || 'ap-southeast-1';
+        const site = document.getElementById('alibaba-new-site')?.value || 'alibaba';
         if (!name) { alert('Account name is required'); return; }
         try {
           const res = await authFetch(`${API_BASE}/api/alibaba/accounts`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, cookies: apiKey, region }),
+            body: JSON.stringify({ name, cookies: apiKey, region, site }),
           });
           if (res.ok) {
             await openProviderSettingsModal('alibaba');
@@ -13251,7 +13253,8 @@ async function openProviderSettingsModal(providerKey) {
           let html = '';
           accounts.forEach(account => {
             const isDeleted = !!account.deletedAt;
-            const regionLabel = account.region || 'ap-southeast-1';
+            const siteLabel = account.site === 'qwencloud' ? 'QwenCloud' : 'Alibaba';
+            const regionLabel = siteLabel + ' ' + (account.region || 'ap-southeast-1');
             html += `<div class="alibaba-account-item" style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border-light)">`;
             html += `<div style="flex:1">`;
             html += `<div style="font-weight:500">${escapeHtml(account.name)}</div>`;
@@ -13259,7 +13262,7 @@ async function openProviderSettingsModal(providerKey) {
             html += `</div>`;
             html += `<div style="display:flex;gap:8px;align-items:center">`;
             if (!isDeleted) {
-              html += `<button class="alibaba-acct-btn" data-action="edit" data-id="${account.id}" data-name="${escapeHtml(account.name)}" data-region="${escapeHtml(account.region || 'ap-southeast-1')}" data-has-key="${account.hasCookies}" title="Edit account" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Edit</button>`;
+              html += `<button class="alibaba-acct-btn" data-action="edit" data-id="${account.id}" data-name="${escapeHtml(account.name)}" data-region="${escapeHtml(account.region || 'ap-southeast-1')}" data-site="${escapeHtml(account.site || 'alibaba')}" data-has-key="${account.hasCookies}" title="Edit account" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Edit</button>`;
               html += `<button class="alibaba-acct-btn" data-action="delete" data-id="${account.id}" data-name="${escapeHtml(account.name)}" title="Delete account" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--md-error,#b3261e)">Delete</button>`;
             } else {
               html += `<button class="alibaba-acct-btn" data-action="restore" data-id="${account.id}" data-name="${escapeHtml(account.name)}" title="Restore account" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--accent-teal,#0d9488)">Restore</button>`;
@@ -13298,11 +13301,13 @@ async function openProviderSettingsModal(providerKey) {
                 if (!item) return;
                 const currentName = btn.dataset.name;
                 const currentRegion = btn.dataset.region;
+                const currentSite = btn.dataset.site || 'alibaba';
                 const hasKey = btn.dataset.hasKey === 'true';
                 item.innerHTML = `<div style="width:100%">
                   <div class="settings-fields" style="gap:8px">
                     <div class="settings-field" style="margin-bottom:4px"><label style="font-size:12px">Name</label><input type="text" class="settings-input alibaba-edit-name" value="${escapeHtml(currentName)}" /></div>
                     <div class="settings-field" style="margin-bottom:4px"><label style="font-size:12px">Session Cookies</label><textarea class="settings-input alibaba-edit-key" rows="4" placeholder="${hasKey ? 'Cookies configured - leave blank to keep' : 'Paste cookies'}" autocomplete="off" spellcheck="false"></textarea></div>
+                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:12px">Site</label><select class="settings-input alibaba-edit-site"><option value="alibaba"${currentSite === 'alibaba' ? ' selected' : ''}>Alibaba Cloud Model Studio</option><option value="qwencloud"${currentSite === 'qwencloud' ? ' selected' : ''}>QwenCloud</option></select></div>
                     <div class="settings-field" style="margin-bottom:4px"><label style="font-size:12px">Region</label><input type="text" class="settings-input alibaba-edit-region" value="${escapeHtml(currentRegion)}" autocomplete="off" /></div>
                   </div>
                   <div style="display:flex;gap:8px;margin-top:8px">
@@ -13316,8 +13321,10 @@ async function openProviderSettingsModal(providerKey) {
                   const newName = item.querySelector('.alibaba-edit-name')?.value?.trim();
                   const newKey = item.querySelector('.alibaba-edit-key')?.value?.trim();
                   const newRegion = item.querySelector('.alibaba-edit-region')?.value?.trim();
+                  const newSite = item.querySelector('.alibaba-edit-site')?.value;
                   const body = {};
                   if (newName && newName !== currentName) body.name = newName;
+                  if (newSite && newSite !== currentSite) body.site = newSite;
                   if (newKey) body.cookies = newKey;
                   if (newRegion && newRegion !== currentRegion) body.region = newRegion;
                   if (Object.keys(body).length === 0) { await openProviderSettingsModal('alibaba'); return; }

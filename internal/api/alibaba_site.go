@@ -17,6 +17,8 @@ import (
 // dashboard) is shared and an account just picks a site.
 type AlibabaSite struct {
 	Name string
+	// Label names the console in user-facing messages.
+	Label string
 	// CookieDomain limits which cookies are stored and which redirect hosts
 	// are followed (the domain and its subdomains).
 	CookieDomain string
@@ -42,6 +44,7 @@ func (s AlibabaSite) hostAllowed(host string) bool {
 // AlibabaSiteModelStudio is the Alibaba Cloud Model Studio international console.
 var AlibabaSiteModelStudio = AlibabaSite{
 	Name:          "alibaba",
+	Label:         "Alibaba console",
 	CookieDomain:  "alibabacloud.com",
 	ConsoleOrigin: alibabaConsoleOrigin,
 	PageURL:       alibabaPageURL,
@@ -58,6 +61,7 @@ const qwenCloudConsoleHost = "home.qwencloud.com"
 // needs no BSS lookup, and its gateway host is per region.
 var AlibabaSiteQwenCloud = AlibabaSite{
 	Name:          "qwencloud",
+	Label:         "QwenCloud console",
 	CookieDomain:  "qwencloud.com",
 	ConsoleOrigin: "https://" + qwenCloudConsoleHost,
 	PageURL: func(region string) string {

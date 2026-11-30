@@ -93,6 +93,8 @@ func (m *AlibabaAgentManager) SetClientOptions(opts ...api.AlibabaOption) {
 type alibabaAccountMeta struct {
 	Cookies string `json:"cookies,omitempty"`
 	Region  string `json:"region,omitempty"`
+	// Site is the storefront ("alibaba" or "qwencloud"); empty means Model Studio.
+	Site string `json:"site,omitempty"`
 }
 
 func parseAlibabaAccountMeta(raw string) alibabaAccountMeta {
@@ -177,7 +179,12 @@ func (m *AlibabaAgentManager) startAgentForAccount(accountID int64, name string,
 		region = m.region
 	}
 
-	opts := []api.AlibabaOption{api.WithAlibabaRegion(region), api.WithAlibabaAccountLabel(name)}
+	site, ok := api.AlibabaSiteByName(meta.Site)
+	if !ok {
+		return fmt.Errorf("unknown Alibaba site %q", meta.Site)
+	}
+
+	opts := []api.AlibabaOption{api.WithAlibabaSite(site), api.WithAlibabaRegion(region), api.WithAlibabaAccountLabel(name)}
 	opts = append(opts, m.clientOpts...)
 	client := api.NewAlibabaClient(meta.Cookies, m.logger, opts...)
 	sm := NewSessionManager(m.store, fmt.Sprintf("alibaba:%d", accountID), 5*time.Minute, m.logger)
@@ -211,7 +218,7 @@ func (m *AlibabaAgentManager) startAgentForAccount(accountID int64, name string,
 	m.instances[accountID] = instance
 	m.mu.Unlock()
 
-	m.logger.Info("starting Alibaba agent for account", "account", name, "id", accountID, "region", region)
+	m.logger.Info("starting Alibaba agent for account", "account", name, "id", accountID, "site", site.Name, "region", region)
 
 	m.wg.Add(1)
 	go func() {
