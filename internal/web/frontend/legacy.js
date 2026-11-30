@@ -220,6 +220,9 @@ const State = {
   apiIntegrationsSelectedMetric: 'tokenPerCall',
   apiIntegrationsActiveWindow: '8d',
 };
+// esbuild wraps the bundle in an IIFE, so a top-level const is no longer a page global; the e2e tests
+// (page.evaluate) and devtools reach the dashboard's state as window.State.
+globalThis.State = State;
 
 // ── Persistence ──
 
