@@ -133,6 +133,12 @@ func AlibabaCookiesAreNetscape(input string) bool {
 // to the fixed Alibaba hosts. An export that is left with no Alibaba cookies
 // is an error so callers can reject unusable input.
 func FilterAlibabaCookies(input string) (string, error) {
+	return FilterAlibabaCookiesForSite(AlibabaSiteModelStudio, input)
+}
+
+// FilterAlibabaCookiesForSite is FilterAlibabaCookies for one storefront: only
+// cookies of the site's own domain are kept.
+func FilterAlibabaCookiesForSite(site AlibabaSite, input string) (string, error) {
 	if !AlibabaCookiesAreNetscape(input) {
 		return strings.TrimSpace(input), nil
 	}
@@ -150,13 +156,13 @@ func FilterAlibabaCookies(input string) (string, error) {
 		if len(fields) < 7 {
 			continue
 		}
-		if !alibabaCookieDomainRelevant(fields[0]) || strings.TrimSpace(fields[5]) == "" {
+		if !site.hostAllowed(strings.TrimPrefix(fields[0], ".")) || strings.TrimSpace(fields[5]) == "" {
 			continue
 		}
 		kept = append(kept, line)
 	}
 	if len(kept) == 0 {
-		return "", fmt.Errorf("%w: the export holds no alibabacloud.com cookies", ErrAlibabaMissingCookies)
+		return "", fmt.Errorf("%w: the export holds no %s cookies", ErrAlibabaMissingCookies, site.CookieDomain)
 	}
 	return strings.Join(kept, "\n"), nil
 }

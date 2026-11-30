@@ -12,8 +12,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 var (
@@ -60,6 +58,7 @@ type AlibabaClient struct {
 	httpClient   *http.Client
 	logger       *slog.Logger
 	jar          alibabaCookieJar
+	site         AlibabaSite
 	region       string
 	accountLabel string
 	pageURL      string
@@ -81,6 +80,13 @@ func WithAlibabaRegion(region string) AlibabaOption {
 		if region = strings.TrimSpace(region); region != "" {
 			c.region = region
 		}
+	}
+}
+
+// WithAlibabaSite selects the storefront (Model Studio by default).
+func WithAlibabaSite(site AlibabaSite) AlibabaOption {
+	return func(c *AlibabaClient) {
+		c.site = site
 	}
 }
 
@@ -179,7 +185,7 @@ func (c *AlibabaClient) checkRedirect(req *http.Request, via []*http.Request) er
 		}
 		return nil
 	}
-	if req.URL.Scheme != "https" || !alibabaRedirectHostAllowed(host) {
+	if req.URL.Scheme != "https" || !c.site.hostAllowed(host) {
 		return fmt.Errorf("%w: redirected to a login page on %s - re-export cookies", ErrAlibabaUnauthorized, host)
 	}
 	return nil
@@ -204,12 +210,11 @@ func NewAlibabaClient(cookies string, logger *slog.Logger, opts ...AlibabaOption
 				ForceAttemptHTTP2:     true,
 			},
 		},
-		logger:       logger,
-		jar:          parseAlibabaCookieJar(cookies),
-		region:       alibabaDefaultRegion,
-		zeldaGateway: alibabaZeldaGateway,
-		popGateway:   alibabaPOPGateway,
-		now:          time.Now,
+		logger: logger,
+		jar:    parseAlibabaCookieJar(cookies),
+		site:   AlibabaSiteModelStudio,
+		region: alibabaDefaultRegion,
+		now:    time.Now,
 	}
 	// Redirects are only followed to HTTPS Alibaba hosts; the request body
 	// carries the sec_token and Go re-sends it on a 307/308.
@@ -217,8 +222,16 @@ func NewAlibabaClient(cookies string, logger *slog.Logger, opts ...AlibabaOption
 	for _, opt := range opts {
 		opt(c)
 	}
+	// Defaults depend on the site and region, so they are filled in after the
+	// options; tests still override them with the With* options.
 	if c.pageURL == "" {
-		c.pageURL = alibabaPageURL(c.region)
+		c.pageURL = c.site.PageURL(c.region)
+	}
+	if c.zeldaGateway == "" {
+		c.zeldaGateway = c.site.ZeldaGateway(c.region)
+	}
+	if c.popGateway == "" {
+		c.popGateway = c.site.POPGateway
 	}
 	return c
 }
@@ -251,13 +264,17 @@ func (c *AlibabaClient) FetchSnapshot(ctx context.Context) (*AlibabaSnapshot, er
 		subscriptionJSON = nil
 	}
 
-	instanceJSON, err := c.popQueryInstances(ctx, secToken)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+	// A site without a BSS gateway (QwenCloud) has no instance id to resolve.
+	var instanceJSON []byte
+	if c.popGateway != "" {
+		instanceJSON, err = c.popQueryInstances(ctx, secToken)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			c.logger.Debug("Alibaba instance lookup failed", "error", err)
+			instanceJSON = nil
 		}
-		c.logger.Debug("Alibaba instance lookup failed", "error", err)
-		instanceJSON = nil
 	}
 
 	snapshot, err := BuildAlibabaSnapshot(usageJSON, subscriptionJSON, instanceJSON, c.now())
@@ -318,10 +335,7 @@ func (c *AlibabaClient) zeldaCall(ctx context.Context, apiName, secToken string)
 		"Api": apiName,
 		"V":   "1.0",
 		"Data": map[string]interface{}{
-			"cornerstoneParam": map[string]string{
-				"feTraceId": uuid.NewString(),
-				"feURL":     c.pageURL,
-			},
+			"cornerstoneParam": c.site.Cornerstone(c.pageURL),
 		},
 	})
 	if err != nil {
@@ -416,7 +430,7 @@ func (c *AlibabaClient) postForm(ctx context.Context, endpoint string, form url.
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	c.setCookieHeader(req)
-	req.Header.Set("Origin", alibabaConsoleOrigin)
+	req.Header.Set("Origin", c.site.ConsoleOrigin)
 	req.Header.Set("Referer", c.pageURL)
 	return c.do(ctx, req)
 }
