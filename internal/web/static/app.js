@@ -5876,8 +5876,10 @@ function buildOverviewWindows(provider, accounts) {
     return windows;
   }
   if (provider === 'alibaba') {
-    // Fixed windows; history entries are flat rows keyed by quota name.
-    return alibabaQuotaOrder.map((key) => ({
+    // Fixed windows; history entries are flat rows keyed by quota name. Keep only
+    // the windows some account reports (all three when nothing is known yet).
+    const reported = alibabaQuotaOrder.filter((key) => accounts.some((a) => (a.quotas || []).some((q) => q.name === key)));
+    return (reported.length > 0 ? reported : alibabaQuotaOrder).map((key) => ({
       key,
       label: alibabaDisplayNames[key] || key,
       extract: (d) => (typeof d[key] === 'number' ? d[key] : null),
@@ -7552,7 +7554,10 @@ async function fetchHistory(range) {
         return flat;
       });
       const datasets = [];
-      const configs = alibabaQuotaOrder.map((key) => {
+      // Only windows the plan reports get a line and a legend entry: QwenCloud
+      // Standard has a monthly window only, so 5-Hour and Weekly would be empty.
+      const reportedKeys = alibabaQuotaOrder.filter((key) => flattenedRows.some((d) => typeof d[key] === 'number'));
+      const configs = (reportedKeys.length > 0 ? reportedKeys : alibabaQuotaOrder).map((key) => {
         const color = alibabaChartColorMap[key] || alibabaChartColorFallback[0];
         return {
           label: alibabaDisplayNames[key] || key,
