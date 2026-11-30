@@ -44,6 +44,13 @@ func nullableTimeString(t *time.Time) interface{} {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
+func nullableFloat(f *float64) interface{} {
+	if f == nil {
+		return nil
+	}
+	return *f
+}
+
 func parseNullableTime(ns sql.NullString) *time.Time {
 	if !ns.Valid || ns.String == "" {
 		return nil
@@ -100,8 +107,8 @@ func (s *Store) InsertAlibabaSnapshot(snapshot *api.AlibabaSnapshot, accountID i
 
 	for _, q := range snapshot.Quotas {
 		if _, err := tx.Exec(
-			`INSERT INTO alibaba_quota_values (snapshot_id, quota_name, utilization, resets_at) VALUES (?, ?, ?, ?)`,
-			snapshotID, q.Name, q.Utilization, nullableTimeString(q.ResetsAt),
+			`INSERT INTO alibaba_quota_values (snapshot_id, quota_name, utilization, resets_at, total_credits) VALUES (?, ?, ?, ?, ?)`,
+			snapshotID, q.Name, q.Utilization, nullableTimeString(q.ResetsAt), nullableFloat(q.TotalCredits),
 		); err != nil {
 			return 0, fmt.Errorf("failed to insert alibaba quota value %s: %w", q.Name, err)
 		}
@@ -140,7 +147,7 @@ func scanAlibabaSnapshot(row alibabaRowScanner) (*api.AlibabaSnapshot, error) {
 
 func (s *Store) queryAlibabaQuotaValues(snapshotID int64) ([]api.AlibabaQuota, error) {
 	rows, err := s.db.Query(
-		`SELECT quota_name, utilization, resets_at FROM alibaba_quota_values WHERE snapshot_id = ? ORDER BY quota_name`,
+		`SELECT quota_name, utilization, resets_at, total_credits FROM alibaba_quota_values WHERE snapshot_id = ? ORDER BY quota_name`,
 		snapshotID,
 	)
 	if err != nil {
@@ -152,10 +159,15 @@ func (s *Store) queryAlibabaQuotaValues(snapshotID int64) ([]api.AlibabaQuota, e
 	for rows.Next() {
 		var q api.AlibabaQuota
 		var resetsAt sql.NullString
-		if err := rows.Scan(&q.Name, &q.Utilization, &resetsAt); err != nil {
+		var totalCredits sql.NullFloat64
+		if err := rows.Scan(&q.Name, &q.Utilization, &resetsAt, &totalCredits); err != nil {
 			return nil, fmt.Errorf("failed to scan alibaba quota value: %w", err)
 		}
 		q.ResetsAt = parseNullableTime(resetsAt)
+		if totalCredits.Valid {
+			total := totalCredits.Float64
+			q.TotalCredits = &total
+		}
 		quotas = append(quotas, q)
 	}
 	return quotas, rows.Err()

@@ -41,6 +41,9 @@ type AlibabaQuota struct {
 	Name        string
 	Utilization float64
 	ResetsAt    *time.Time
+	// TotalCredits is the plan's credit allowance for this window, when the
+	// site reports it (QwenCloud's quota-config); nil when unknown.
+	TotalCredits *float64
 }
 
 // AlibabaSnapshot is a point-in-time capture of Token Plan usage.

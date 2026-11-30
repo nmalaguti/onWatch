@@ -659,6 +659,15 @@ func (h *Handler) buildAlibabaCurrentOK(accountID int64) (response map[string]in
 			"ageSeconds":    int64(age.Seconds()),
 			"isStale":       age > 30*time.Minute,
 		}
+		// Plans that report a credit allowance (QwenCloud) also show credits.
+		if q.TotalCredits != nil && *q.TotalCredits > 0 {
+			total := *q.TotalCredits
+			used := total * q.Utilization / 100
+			qMap["totalCredits"] = total
+			qMap["usedCredits"] = used
+			qMap["remainingCredits"] = total - used
+			qMap["cardLabel"] = formatAlibabaCredits(used) + " / " + formatAlibabaCredits(total) + " credits"
+		}
 		if q.ResetsAt != nil {
 			timeUntilReset := time.Until(*q.ResetsAt)
 			qMap["resetsAt"] = q.ResetsAt.Format(time.RFC3339)
@@ -677,6 +686,25 @@ func (h *Handler) buildAlibabaCurrentOK(accountID int64) (response map[string]in
 	response["quotas"] = out
 	applyDisplayModeToResponse(response, h.getDisplayMode("alibaba"))
 	return response, true, hasData
+}
+
+// formatAlibabaCredits renders a credit amount rounded to a whole number with
+// thousands separators ("18,473").
+func formatAlibabaCredits(v float64) string {
+	digits := strconv.FormatInt(int64(math.Round(v)), 10)
+	neg := strings.HasPrefix(digits, "-")
+	digits = strings.TrimPrefix(digits, "-")
+	var b strings.Builder
+	for i, r := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(r)
+	}
+	if neg {
+		return "-" + b.String()
+	}
+	return b.String()
 }
 
 // ── History ──

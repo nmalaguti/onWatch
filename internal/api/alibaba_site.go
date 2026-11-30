@@ -32,6 +32,9 @@ type AlibabaSite struct {
 	POPGateway string
 	// Cornerstone builds the cornerstoneParam the console sends with each call.
 	Cornerstone func(pageURL string) map[string]string
+	// QuotaConfig fetches the plan's credit allowances (the quota-config API)
+	// so windows can show credits, not only a percentage.
+	QuotaConfig bool
 }
 
 // hostAllowed reports whether host is the site's cookie domain or a subdomain.
@@ -70,6 +73,7 @@ var AlibabaSiteQwenCloud = AlibabaSite{
 	ZeldaGateway: func(region string) string {
 		return "https://" + region + "-cs-data.qwencloud.com/data/api.json"
 	},
+	QuotaConfig: true,
 	Cornerstone: func(string) map[string]string {
 		return map[string]string{
 			"domain":      qwenCloudConsoleHost,

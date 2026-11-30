@@ -1061,6 +1061,7 @@ func (s *Store) createTables() error {
 			quota_name TEXT NOT NULL,
 			utilization REAL NOT NULL DEFAULT 0,
 			resets_at TEXT,
+			total_credits REAL,
 			FOREIGN KEY (snapshot_id) REFERENCES alibaba_snapshots(id) ON DELETE CASCADE
 		);
 
@@ -1325,6 +1326,14 @@ func (s *Store) migrateSchema() error {
 			if !strings.Contains(err.Error(), "duplicate column name") && !strings.Contains(err.Error(), "no such table") {
 				return fmt.Errorf("reset-credit migration failed: %w", err)
 			}
+		}
+	}
+
+	// Credit allowance per Alibaba/QwenCloud window. NULL means the site did not
+	// report one.
+	if _, err := s.db.Exec(`ALTER TABLE alibaba_quota_values ADD COLUMN total_credits REAL`); err != nil {
+		if !strings.Contains(err.Error(), "duplicate column name") && !strings.Contains(err.Error(), "no such table") {
+			return fmt.Errorf("failed to add total_credits to alibaba_quota_values: %w", err)
 		}
 	}
 

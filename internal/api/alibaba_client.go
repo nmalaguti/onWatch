@@ -59,6 +59,8 @@ type AlibabaClient struct {
 	logger       *slog.Logger
 	jar          alibabaCookieJar
 	site         AlibabaSite
+	quotaCfg     alibabaQuotaConfig
+	quotaCfgAt   time.Time
 	region       string
 	accountLabel string
 	pageURL      string
@@ -282,6 +284,9 @@ func (c *AlibabaClient) FetchSnapshot(ctx context.Context) (*AlibabaSnapshot, er
 		return nil, fmt.Errorf("%w: %v", ErrAlibabaInvalidResponse, err)
 	}
 	snapshot.AccountLabel = c.accountLabel
+	if c.site.QuotaConfig {
+		c.applyQuotaConfig(ctx, snapshot, secToken)
+	}
 
 	c.logger.Debug("Alibaba snapshot fetched", "quotas", len(snapshot.Quotas), "spec", snapshot.SpecCode)
 	return snapshot, nil
