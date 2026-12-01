@@ -220,9 +220,17 @@ const State = {
   apiIntegrationsSelectedMetric: 'tokenPerCall',
   apiIntegrationsActiveWindow: '8d',
 };
-// esbuild wraps the bundle in an IIFE, so a top-level const is no longer a page global; the e2e tests
-// (page.evaluate) and devtools reach the dashboard's state as window.State.
-globalThis.State = State;
+// esbuild wraps the bundle in an IIFE, so top-level declarations are no longer page globals. The e2e
+// tests (page.evaluate) and devtools reach the dashboard's state and a few render functions through
+// window; add a name here when a test needs it.
+Object.assign(globalThis, {
+  State,
+  accountOverviewCardHTML,
+  fetchCodexUsage,
+  renderAllProvidersView,
+  renderCodexAccountSections,
+  renderCodexQuotaCards,
+});
 
 // ── Persistence ──
 

@@ -198,7 +198,14 @@
     apiIntegrationsSelectedMetric: "tokenPerCall",
     apiIntegrationsActiveWindow: "8d"
   };
-  globalThis.State = State;
+  Object.assign(globalThis, {
+    State,
+    accountOverviewCardHTML,
+    fetchCodexUsage,
+    renderAllProvidersView,
+    renderCodexAccountSections,
+    renderCodexQuotaCards
+  });
   function loadHiddenQuotas() {
     try {
       const stored = localStorage.getItem("onwatch-hidden-quotas");
