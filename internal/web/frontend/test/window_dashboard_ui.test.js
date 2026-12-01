@@ -46,15 +46,14 @@ function tableElements() {
   }
 }
 
-let updates;
-
+// The chart the page owns in the browser; Chart.js is not loaded here, so the test
+// supplies the parts fetchHistory touches.
 function fakeChart() {
-  updates = 0;
   return {
     data: { datasets: [] },
     options: { scales: { x: {}, y: {} } },
-    getDatasetMeta: () => ({}),
-    update: () => updates++,
+    getDatasetMeta: vi.fn(() => ({})),
+    update: vi.fn(),
   };
 }
 
@@ -100,7 +99,7 @@ describe.each(['opencode', 'commandcode'])('%s window dashboard', (provider) => 
     for (const range of ['7d', '30d']) {
       await fetchHistory(range);
       expect(State.chart.data.datasets).toHaveLength(3);
-      expect(updates).toBe(range === '7d' ? 1 : 2);
+      expect(State.chart.update).toHaveBeenCalledTimes(range === '7d' ? 1 : 2);
       expect(State.chart.data.datasets[2].data[0].y).toBe(27.14);
     }
 
