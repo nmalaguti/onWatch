@@ -33,7 +33,7 @@ ${CYAN}USAGE:${NC}
 
 ${CYAN}FLAGS:${NC}
     --build,   -b                  Build production binary (macOS includes menubar support)
-    --test,    -t                  Run all tests with race detection and coverage
+    --test,    -t                  Run all tests: Go with race detection and coverage, then the dashboard JS tests
     --smoke,   -s                  Quick validation: vet + build check + short tests
     --generate, -g                 Rebuild internal/web/static/app.js from internal/web/frontend/
                                    (--build, --run, --smoke and --release do this too)
@@ -252,7 +252,28 @@ do_test() {
     # Default Go timeout (10m) is too short for ./internal/web under -race.
     # CI uses 15m; local/full-module runs need a little more headroom.
     go test -race -cover -count=1 -timeout 20m ./...
+    do_js_test
     success "All tests passed."
+}
+
+# The dashboard JS tests live in internal/web/frontend and are not Go tests.
+# Node only ever runs them - esbuild is a Go tool - so a host without node keeps
+# the Go suite; the CI Frontend tests job is what enforces this half.
+do_js_test() {
+    if ! command -v npm &>/dev/null; then
+        warn "Skipping the dashboard JS tests: npm not found (node >= 22.12 runs them)."
+        return 0
+    fi
+
+    info "Running dashboard JS tests (vitest)..."
+    (
+        cd "$SCRIPT_DIR/internal/web/frontend"
+        # node_modules is not committed, so install only when it is missing.
+        if [[ ! -d node_modules ]]; then
+            npm ci
+        fi
+        npm test
+    )
 }
 
 do_smoke() {
