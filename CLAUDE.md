@@ -53,16 +53,19 @@ nix develop                 # Shell with go/gopls/gotools/gofumpt (or `direnv al
 
 On `go.sum` changes, update `vendorHash` in `flake.nix` (run `nix build .#onwatch`, paste the `got: sha256-...` from the error, or run `tools/nix-vendor-hash.sh --write`, which needs podman or docker but not nix). Flake tracks `nixos-unstable` because `go.mod` requires Go >= 1.25.7.
 
-**JS tests (vitest + happy-dom, in `internal/web/frontend/`):** node >= 22.12 is needed only for these, never to build: esbuild is a Go tool, so `./app.sh --build` and `--generate` need no node. `package-lock.json` is committed. `./app.sh --test` runs them after the Go suite, and skips them with a warning when npm is missing or node is older than 22.12; CI runs them in the `Frontend tests` job on node 24.
+**JS tests (vitest + happy-dom)**
+
+Dashboard JS tests run under vitest from `internal/web/frontend/`, next to the modules they import (`test/*.test.js`). New frontend tests go there, and the older node-driven Go tests (the ones that use `runNodeScript`) should be migrated to it as they are touched.
+
+> [!NOTE]
+> Node is only needed to run these tests, never to build: esbuild is a Go tool, so `./app.sh --build` and `--generate` need no node.
 
 ```bash
 cd internal/web/frontend && npm ci   # once, and when package-lock.json changes
-npm test                             # vitest run; tests live in test/*.test.js
+npm test                             # vitest run
 ```
 
-A test imports the module it covers. `legacy.js` has no exports yet, so a test imports it for its side effects and reads the functions it needs from `globalThis`: to test a new one, add its name to the `Object.assign(globalThis, ...)` block in `legacy.js` then run `./app.sh --generate` (or `go generate ./internal/web`). The tests read `legacy.js` itself, not the bundle; regenerating keeps the committed `static/app.js` in step, which CI checks.
-
-Keep tooling config in the frontend dir as `.mjs` (`vitest.config.mjs`): `frontendSource()` in the Go tests concatenates every `frontend/*.js`. `package.json` must not set `"type": "module"`: esbuild reads the nearest package.json, so it would bundle `legacy.js` as an ES module with strict block scoping and produce a different bundle; vitest does not need it. `extensions/vscode/` has its own separate npm project (node 20).
+`./app.sh --test` runs them after the Go suite, and skips them with a warning when npm is missing or node is older than 22.12 (the floor of vitest 5); CI runs them in the `Frontend tests` job on node 24. `legacy.js` has no exports yet, so a test imports it for its side effects and reads the functions it needs from `globalThis`: to test a new one, add its name to the `Object.assign(globalThis, ...)` block in `legacy.js` and run `./app.sh --generate` (or `go generate ./internal/web`). The tests read `legacy.js` itself, not the bundle; regenerating keeps the committed `static/app.js` in step, which CI checks.
 
 ## Guardrails
 
