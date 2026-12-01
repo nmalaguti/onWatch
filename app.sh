@@ -268,15 +268,19 @@ do_js_test() {
         return 0
     fi
 
-    # Only vitest has this floor, so an older node skips rather than fails.
-    local node_version major minor
-    node_version=$(node --version)
-    node_version=${node_version#v}
-    major=${node_version%%.*}
-    minor=${node_version#*.}
-    minor=${minor%%.*}
+    # Only vitest has this floor, so an older node skips rather than fails. A
+    # node that does not run (a mise or asdf shim with no version selected) or
+    # prints something other than vN.N.N skips too, rather than aborting here.
+    local node_version="" re='^v([0-9]+)\.([0-9]+)\.'
+    node_version=$(node --version 2>/dev/null) || true
+    if ! [[ $node_version =~ $re ]]; then
+        warn "Skipping the dashboard JS tests: 'node --version' gave no usable version (they need node >= 22.12)."
+        return 0
+    fi
+    # 10# keeps a leading zero from being read as octal.
+    local major=$((10#${BASH_REMATCH[1]})) minor=$((10#${BASH_REMATCH[2]}))
     if ((major < 22 || (major == 22 && minor < 12))); then
-        warn "Skipping the dashboard JS tests: node ${node_version} is older than the 22.12 they need."
+        warn "Skipping the dashboard JS tests: node ${node_version#v} is older than the 22.12 they need."
         return 0
     fi
 
@@ -287,7 +291,10 @@ do_js_test() {
         # is newer than the tree npm last installed from - it stamps that tree's
         # copy of the lockfile, and -nt is true when the copy is gone.
         if [[ package-lock.json -nt node_modules/.package-lock.json ]]; then
-            npm ci
+            if ! npm ci; then
+                error "Installing the dashboard JS dependencies (npm ci) failed."
+                exit 1
+            fi
         fi
         if ! npm test; then
             error "Dashboard JS tests failed."
