@@ -60,7 +60,7 @@ cd internal/web/frontend && npm ci   # once, and when package-lock.json changes
 npm test                             # vitest run; tests live in test/*.test.js
 ```
 
-A test imports the module it covers. `legacy.js` has no exports yet, so a test imports it for its side effects and reads the functions it needs from `globalThis`: to test a new one, add its name to the `Object.assign(globalThis, ...)` block in `legacy.js` and run `./app.sh --generate` (or `go generate ./internal/web`), since `static/app.js` is committed.
+A test imports the module it covers. `legacy.js` has no exports yet, so a test imports it for its side effects and reads the functions it needs from `globalThis`: to test a new one, add its name to the `Object.assign(globalThis, ...)` block in `legacy.js` then run `./app.sh --generate` (or `go generate ./internal/web`). The tests read `legacy.js` itself, not the bundle; regenerating keeps the committed `static/app.js` in step, which CI checks.
 
 Keep tooling config in the frontend dir as `.mjs` (`vitest.config.mjs`): `frontendSource()` in the Go tests concatenates every `frontend/*.js`. `extensions/vscode/` has its own separate npm project (node 20).
 
