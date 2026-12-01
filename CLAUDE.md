@@ -53,6 +53,15 @@ nix develop                 # Shell with go/gopls/gotools/gofumpt (or `direnv al
 
 On `go.sum` changes, update `vendorHash` in `flake.nix` (run `nix build .#onwatch`, paste the `got: sha256-...` from the error, or run `tools/nix-vendor-hash.sh --write`, which needs podman or docker but not nix). Flake tracks `nixos-unstable` because `go.mod` requires Go >= 1.25.7.
 
+**JS tests (vitest + happy-dom, in `internal/web/frontend/`):** node >= 22.12 is needed only for these, never to build: esbuild is a Go tool, so `./app.sh --build` and `--generate` need no node. `package-lock.json` is committed.
+
+```bash
+cd internal/web/frontend && npm ci   # once, and when package-lock.json changes
+npm test                             # vitest run; tests live in test/*.test.js and import modules directly
+```
+
+Keep tooling config in the frontend dir as `.mjs` (`vitest.config.mjs`): `frontendSource()` in the Go tests concatenates every `frontend/*.js`. `extensions/vscode/` has its own separate npm project (node 20).
+
 ## Guardrails
 
 | Rule | Reason |
