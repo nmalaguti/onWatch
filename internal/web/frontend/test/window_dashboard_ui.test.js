@@ -17,9 +17,9 @@ const { State, fetchHistory, renderCyclesTable, renderOverviewTable, windowQuota
 
 const AT = new Date().toISOString();
 
-// The quotas the window providers report: credits for opencode's five_hour and
-// weekly windows, a currency amount for its monthly one. commandcode keeps the
-// credit and currency formats (the shapes windowQuotaSampleHTML renders).
+// The quotas the window providers report. opencode reports percentages;
+// commandcode reports an amount and a limit per window, in credits for the two
+// short ones and in currency for the monthly one.
 function quotas(provider) {
   const list = [
     { name: 'five_hour', value: 0.93, limit: 14, percent: 6.64, format: 'credits', resetsAt: AT },
@@ -76,17 +76,19 @@ afterEach(() => {
 describe.each(['opencode', 'commandcode'])('%s window dashboard', (provider) => {
   function stubHistory(quotasIn) {
     let fail = false;
-    const fetchMock = vi.fn(async () => ({
-      ok: !fail,
-      status: fail ? 500 : 200,
-      json: async () => [
-        {
-          capturedAt: AT,
-          quotas: quotasIn.map((q) => ({ name: q.name, utilization: q.percent })),
-        },
-      ],
-    }));
-    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: !fail,
+        status: fail ? 500 : 200,
+        json: async () => [
+          {
+            capturedAt: AT,
+            quotas: quotasIn.map((q) => ({ name: q.name, utilization: q.percent })),
+          },
+        ],
+      })),
+    );
     return { failWith: () => (fail = true) };
   }
 
