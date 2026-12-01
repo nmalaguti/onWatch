@@ -1,6 +1,6 @@
-// Port of TestWindowDashboardRendering (internal/web/window_dashboard_ui_test.go):
-// the rolling-window dashboard (opencode, commandcode) draws its history chart and
-// its cycles and overview tables from the data the API returns.
+// The rolling-window dashboard (opencode, commandcode) draws its history chart and
+// its cycles and overview tables from the data the API returns, and renders a
+// window quota as an amount against its limit.
 //
 // happy-dom supplies document, window, localStorage, sessionStorage, navigator and
 // getComputedStyle, so the page is built from real elements; only the network and
@@ -16,6 +16,11 @@ await import('../legacy.js');
 const { State, fetchHistory, renderCyclesTable, renderOverviewTable, windowQuotaSampleHTML } = globalThis;
 
 const AT = new Date().toISOString();
+
+// State is one object for the life of the file, so a test that writes to it would
+// leave the next one order-dependent: snapshot it as the module loaded it and put
+// that back after each test.
+const initialState = structuredClone(State);
 
 // The quotas the window providers report. opencode reports percentages;
 // commandcode reports an amount and a limit per window, in credits for the two
@@ -58,17 +63,16 @@ function fakeChart() {
 }
 
 beforeEach(() => {
-  document.body.innerHTML = '';
-  State.chart = null;
-  State.isLoggingHistory = false;
-  State.cyclesSort = { key: null, dir: 'desc' };
-  State.overviewSort = { key: null, dir: 'desc' };
-  // A failed history request warns; the Go test's node run collected that
-  // silently, so keep the test output readable.
+  // A failed history request warns; keep the test output readable.
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
+  for (const key of Object.keys(State)) delete State[key];
+  Object.assign(State, structuredClone(initialState));
+  document.body.innerHTML = '';
+  localStorage.clear();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -109,6 +113,7 @@ describe.each(['opencode', 'commandcode'])('%s window dashboard', (provider) => 
     failWith();
     await fetchHistory('7d');
     expect(State.chart.data.datasets).toBe(drawn);
+    expect(State.chart.update).toHaveBeenCalledTimes(2);
   });
 
   it('renders the cycles table for the logging history', () => {
