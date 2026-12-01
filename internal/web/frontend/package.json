@@ -1,7 +1,6 @@
 {
   "name": "onwatch-dashboard-frontend",
   "private": true,
-  "type": "module",
   "description": "Dashboard JS tests. The bundle itself is built by esbuild through go generate; node is only needed to run these.",
   "engines": {
     "node": ">=22.12"
