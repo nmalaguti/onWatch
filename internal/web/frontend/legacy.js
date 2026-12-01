@@ -227,9 +227,13 @@ Object.assign(globalThis, {
   State,
   accountOverviewCardHTML,
   fetchCodexUsage,
+  fetchHistory,
   renderAllProvidersView,
   renderCodexAccountSections,
   renderCodexQuotaCards,
+  renderCyclesTable,
+  renderOverviewTable,
+  windowQuotaSampleHTML,
 });
 
 // ── Persistence ──
