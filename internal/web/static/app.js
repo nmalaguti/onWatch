@@ -202,9 +202,13 @@
     State,
     accountOverviewCardHTML,
     fetchCodexUsage,
+    fetchHistory,
     renderAllProvidersView,
     renderCodexAccountSections,
-    renderCodexQuotaCards
+    renderCodexQuotaCards,
+    renderCyclesTable,
+    renderOverviewTable,
+    windowQuotaSampleHTML
   });
   function loadHiddenQuotas() {
     try {
@@ -8522,13 +8526,12 @@
         return mainRow + detailRow;
       }).join("");
     } else if (isMiniMax) {
-      let _minimaxQuotaTotal2 = function() {
+      let _minimaxQuotaTotal = function() {
         for (const [key, q] of Object.entries(State.currentQuotas || {})) {
           if (q && q.total > 0 && String(key).startsWith("minimax")) return q.total;
         }
         return 0;
       };
-      var _minimaxQuotaTotal = _minimaxQuotaTotal2;
       tbody.innerHTML = pageData.map((session) => {
         const c = session._computed;
         const isExpanded = State.expandedSessionId === session.id;
@@ -8536,7 +8539,7 @@
         const peakUsed = Number(session.maxSubRequests || 0);
         const sessionDelta = Math.max(0, peakUsed - startUsed);
         const hourlyRate = c.durationHours > 0 ? sessionDelta / c.durationHours : 0;
-        const quotaTotal = _minimaxQuotaTotal2();
+        const quotaTotal = _minimaxQuotaTotal();
         const peakPct = quotaTotal > 0 ? (peakUsed / quotaTotal * 100).toFixed(1) + "%" : "";
         const mainRow = `<tr class="session-row" role="button" tabindex="0" data-session-id="${session.id}">
         <td>${c.start.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
