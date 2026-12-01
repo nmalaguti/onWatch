@@ -257,22 +257,42 @@ do_test() {
 }
 
 # The dashboard JS tests live in internal/web/frontend and are not Go tests.
-# Node only ever runs them - esbuild is a Go tool - so a host without node keeps
-# the Go suite; the CI Frontend tests job is what enforces this half.
+# They need node >= 22.12 (vitest's floor), which is why a host without it keeps
+# the Go suite and only warns: the CI Frontend tests job is what enforces this.
 do_js_test() {
-    if ! command -v npm &>/dev/null; then
-        warn "Skipping the dashboard JS tests: npm not found (node >= 22.12 runs them)."
+    local missing=""
+    command -v npm &>/dev/null || missing="npm"
+    command -v node &>/dev/null || missing="${missing:+$missing and }node"
+    if [[ -n "$missing" ]]; then
+        warn "Skipping the dashboard JS tests: $missing not found (they need node >= 22.12)."
+        return 0
+    fi
+
+    # Only vitest has this floor, so an older node skips rather than fails.
+    local node_version major minor
+    node_version=$(node --version)
+    node_version=${node_version#v}
+    major=${node_version%%.*}
+    minor=${node_version#*.}
+    minor=${minor%%.*}
+    if ((major < 22 || (major == 22 && minor < 12))); then
+        warn "Skipping the dashboard JS tests: node ${node_version} is older than the 22.12 they need."
         return 0
     fi
 
     info "Running dashboard JS tests (vitest)..."
     (
         cd "$SCRIPT_DIR/internal/web/frontend"
-        # node_modules is not committed, so install only when it is missing.
-        if [[ ! -d node_modules ]]; then
+        # npm ci rebuilds node_modules from scratch, so run it when the lockfile
+        # is newer than the tree npm last installed from - it stamps that tree's
+        # copy of the lockfile, and -nt is true when the copy is gone.
+        if [[ package-lock.json -nt node_modules/.package-lock.json ]]; then
             npm ci
         fi
-        npm test
+        if ! npm test; then
+            error "Dashboard JS tests failed."
+            exit 1
+        fi
     )
 }
 
