@@ -257,50 +257,24 @@ do_test() {
 }
 
 # The dashboard JS tests live in internal/web/frontend and are not Go tests.
-# They need node >= 22.12 (vitest's floor), which is why a host without it keeps
-# the Go suite and only warns: the CI Frontend tests job is what enforces this.
+# vitest needs node >= 22.12; without it the Go suite still runs and only warns,
+# and the CI Frontend tests job is what enforces the JS half. The node check also
+# skips a node that does not run (e.g. a mise shim with no version selected).
 do_js_test() {
-    local missing=""
-    command -v npm &>/dev/null || missing="npm"
-    command -v node &>/dev/null || missing="${missing:+$missing and }node"
-    if [[ -n "$missing" ]]; then
-        warn "Skipping the dashboard JS tests: $missing not found (they need node >= 22.12)."
-        return 0
-    fi
+    local frontend="$SCRIPT_DIR/internal/web/frontend"
+    local node_ok='const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 12) ? 0 : 1)'
 
-    # Only vitest has this floor, so an older node skips rather than fails. A
-    # node that does not run (a mise or asdf shim with no version selected) or
-    # prints something other than vN.N.N skips too, rather than aborting here.
-    local node_version="" re='^v([0-9]+)\.([0-9]+)\.'
-    node_version=$(node --version 2>/dev/null) || true
-    if ! [[ $node_version =~ $re ]]; then
-        warn "Skipping the dashboard JS tests: 'node --version' gave no usable version (they need node >= 22.12)."
-        return 0
-    fi
-    # 10# keeps a leading zero from being read as octal.
-    local major=$((10#${BASH_REMATCH[1]})) minor=$((10#${BASH_REMATCH[2]}))
-    if ((major < 22 || (major == 22 && minor < 12))); then
-        warn "Skipping the dashboard JS tests: node ${node_version#v} is older than the 22.12 they need."
+    if ! command -v npm &>/dev/null || ! node -e "$node_ok" 2>/dev/null; then
+        warn "Skipping the dashboard JS tests: they need npm and node >= 22.12."
         return 0
     fi
 
     info "Running dashboard JS tests (vitest)..."
-    (
-        cd "$SCRIPT_DIR/internal/web/frontend"
-        # npm ci rebuilds node_modules from scratch, so run it when the lockfile
-        # is newer than the tree npm last installed from - it stamps that tree's
-        # copy of the lockfile, and -nt is true when the copy is gone.
-        if [[ package-lock.json -nt node_modules/.package-lock.json ]]; then
-            if ! npm ci; then
-                error "Installing the dashboard JS dependencies (npm ci) failed."
-                exit 1
-            fi
-        fi
-        if ! npm test; then
-            error "Dashboard JS tests failed."
-            exit 1
-        fi
-    )
+    # npm ci wipes node_modules, so only run it when the lockfile is newer than the last install.
+    if [[ "$frontend/package-lock.json" -nt "$frontend/node_modules/.package-lock.json" ]]; then
+        npm --prefix "$frontend" ci
+    fi
+    npm --prefix "$frontend" test
 }
 
 do_smoke() {
