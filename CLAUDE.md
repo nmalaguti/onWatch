@@ -53,7 +53,7 @@ nix develop                 # Shell with go/gopls/gotools/gofumpt (or `direnv al
 
 On `go.sum` changes, update `vendorHash` in `flake.nix` (run `nix build .#onwatch`, paste the `got: sha256-...` from the error, or run `tools/nix-vendor-hash.sh --write`, which needs podman or docker but not nix). Flake tracks `nixos-unstable` because `go.mod` requires Go >= 1.25.7.
 
-**JS tests (vitest + happy-dom)**
+**JS tests and lint (vitest + happy-dom, biome)**
 
 Dashboard JS tests run under vitest from `internal/web/frontend/`, next to the modules they import (`test/*.test.js`). New frontend tests go there, and the older node-driven Go tests (the ones that use `runNodeScript`) should be migrated to it as they are touched.
 
@@ -62,10 +62,14 @@ Dashboard JS tests run under vitest from `internal/web/frontend/`, next to the m
 
 ```bash
 cd internal/web/frontend && npm ci   # once, and when package-lock.json changes
+npm run lint                         # biome check --error-on-warnings: lint, format and import order
+npm run format                       # biome check --write --linter-enabled=false: format and import order
 npm test                             # vitest run
 ```
 
-`./app.sh --test` runs them after the Go suite, and skips them with a warning when npm is missing or node is older than 22.12 (the floor of vitest 5); CI runs them in the `Frontend tests` job on node 24. `legacy.js` has no exports yet, so a test imports it for its side effects and reads the functions it needs from `globalThis`: to test a new one, add its name to the `Object.assign(globalThis, ...)` block in `legacy.js` and run `./app.sh --generate` (or `go generate ./internal/web`). The tests read `legacy.js` itself, not the bundle; regenerating keeps the committed `static/app.js` in step, which CI checks. They run in vitest's `vmThreads` pool, so each file gets a fresh vm context: don't compare Node built-ins across the realm boundary (`instanceof Error` / `Array`), and `vmMemoryLimit` is the knob if the run starts recycling workers.
+Biome lints `legacy.js`, `main.js`, `vitest.config.mjs` and `test/`, and formats all of them but `legacy.js`: it gets no formatting and only the two rules in `plugins/` (no bare `toLocaleTimeString()`, and `initTimezoneBadge()` must be `async`: `plugins/no-bare-to-locale-time-string.grit`, `plugins/init-timezone-badge-async.grit`), because reformatting 14.8k lines would bury the diff and conflict with every upstream rebase. A module split out of `legacy.js` is linted and formatted from the start; only `legacy.js` is exempt.
+
+`./app.sh --test` lints and runs them after the Go suite, and skips them with a warning when npm is missing or node is older than 22.12 (the floor of vitest 5); CI runs them in the `Frontend tests` job on node 24. `legacy.js` has no exports yet, so a test imports it for its side effects and reads the functions it needs from `globalThis`: to test a new one, add its name to the `Object.assign(globalThis, ...)` block in `legacy.js` and run `./app.sh --generate` (or `go generate ./internal/web`). The tests read `legacy.js` itself, not the bundle; regenerating keeps the committed `static/app.js` in step, which CI checks. They run in vitest's `vmThreads` pool, so each file gets a fresh vm context: don't compare Node built-ins across the realm boundary (`instanceof Error` / `Array`), and `vmMemoryLimit` is the knob if the run starts recycling workers.
 
 ## Guardrails
 
