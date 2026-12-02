@@ -57,10 +57,11 @@
       }
     },
     {
-      // The menubar page's script, moved out of the page unchanged. A formatter
-      // pass would reindent the lines inside its multi-line template literals,
-      // whose leading whitespace is what the rendered cards show, so it is
-      // excluded like legacy.js until the page is split into modules.
+      // The menubar page's script, a 2.5k-line byte-for-byte move out of the
+      // page. It stays as it was moved: a reformat would bury what the move
+      // changed and rewrite its double quotes to the configured single ones, so
+      // it gets legacy.js's treatment until the file is refactored. The plugins
+      // still run over it.
       "includes": ["menubar/main.js"],
       "formatter": { "enabled": false },
       "assist": { "enabled": false },
