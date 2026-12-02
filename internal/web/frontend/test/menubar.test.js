@@ -34,3 +34,13 @@ it('starts nothing when the script is imported', () => {
   expect(started.fetches).toBe(0);
   expect(started.timers).toBe(0);
 });
+
+it('takes the theme the page set back off the document', () => {
+  document.documentElement.setAttribute('data-theme', 'dark');
+  document.documentElement.style.colorScheme = 'dark';
+
+  resetMenubar();
+
+  expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+  expect(document.documentElement.style.colorScheme).toBe('');
+});

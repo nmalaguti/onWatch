@@ -21,8 +21,14 @@ const pageMarkup = (() => {
   // dev server's http address, which node:fs refuses.
   const file = join(import.meta.dirname, '..', '..', 'templates', 'menubar.html');
   const html = readFileSync(file, 'utf8');
-  const start = html.indexOf('<body>') + '<body>'.length;
-  const body = html.slice(start, html.indexOf('<script'));
+  // Matched, not searched: a body tag that grew an attribute would make a plain
+  // indexOf miss, and the slice would start from the wrong offset.
+  const bodyTag = /<body[^>]*>/.exec(html);
+  const firstScript = html.indexOf('<script');
+  if (!bodyTag || firstScript < 0) {
+    throw new Error(`the menubar template has no body tag or no script tag: ${file}`);
+  }
+  const body = html.slice(bodyTag.index + bodyTag[0].length, firstScript);
   if (body.includes('{{')) {
     throw new Error('the menubar template body holds Go template actions; the tests need the real markup');
   }
@@ -57,12 +63,20 @@ export async function mountMenubar({ data } = {}) {
 }
 
 // resetMenubar puts the page back after each test: the state it loaded with, the
-// page's own nodes and an empty body, and no stub or mock left behind. The
-// mounted nodes stay - legacy.js holds references to them, so remounting would
-// leave the script driving elements that are no longer on the page - and what a
-// test added around them is removed, or the page's own queries would keep
-// finding it. The body's markup cache goes with its contents, or a later render
-// of the same card would write nothing.
+// page's own nodes and an empty body, the theme applyTheme set on the document,
+// and no stub or mock left behind. The mounted nodes stay - legacy.js holds
+// references to them, so remounting would leave the script driving elements that
+// are no longer on the page - and what a test added around them is removed, or
+// the page's own queries would keep finding it. The body's markup cache goes with
+// its contents, or a later render of the same card would write nothing.
+//
+// It is not a full reset: legacy.js keeps module-level bindings an importer cannot
+// assign - the resize report's delivered flag and last reported height, the
+// refresh timers, the snapshot generation counters - and the page leaves its
+// handlers (window.__onwatchMenubarShown, __onwatchMenubarRefresh,
+// __onwatchBrowserGrantResult) and window.__ONWATCH_MENUBAR__ behind. A test that
+// depends on one of those has to restore it itself: the resize flag by
+// dispatching a focus event, the last reported height by measuring another one.
 export function resetMenubar() {
   if (!mounted) {
     return;
@@ -77,6 +91,8 @@ export function resetMenubar() {
   const body = document.getElementById('menubar-body');
   body.innerHTML = '';
   delete body.__onwatchHTML;
+  document.documentElement.removeAttribute('data-theme');
+  document.documentElement.style.colorScheme = '';
   localStorage.clear();
   sessionStorage.clear();
   vi.useRealTimers();

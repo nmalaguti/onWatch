@@ -353,14 +353,18 @@ func TestMenubarInitRunsAfterTopLevelBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	topLevelInitCall := regexp.MustCompile(`(?m)^init\(\);`)
+	topLevelInitCall := regexp.MustCompile(`(?m)^\s*(void\s+)?init\s*\(`)
 	if topLevelInitCall.MatchString(js) {
 		t.Fatal("legacy.js must leave init() to the entry module; calling it here runs it before the bindings below it exist")
+	}
+	// The script hands init to the entry, so it has to export it.
+	if !regexp.MustCompile(`(?s)export\s*\{[^}]*\binit\b[^}]*\}`).MatchString(js) {
+		t.Fatal("legacy.js must export init for the entry module")
 	}
 	// Line-anchored: a commented-out call must not pass for a real one.
 	entrySource := string(entry)
 	importCall := strings.Index(entrySource, `from './legacy.js'`)
-	initCall := topLevelInitCall.FindStringIndex(entrySource)
+	initCall := regexp.MustCompile(`(?m)^init\(\);`).FindStringIndex(entrySource)
 	if importCall < 0 || initCall == nil || importCall > initCall[0] {
 		t.Fatalf("the entry module must import legacy.js and then call init(), got: %s", entrySource)
 	}
