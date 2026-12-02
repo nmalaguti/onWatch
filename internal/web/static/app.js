@@ -206,11 +206,13 @@
     alibabaQuotaSetsMatch,
     alibabaShowReadError,
     anthropicQuotaLabel,
+    buildProviderCardDatasets,
     chartStaleMark,
     fetchCodexUsage,
     fetchHistory,
     isChartSeriesKey,
     markHistoryFailureStale,
+    normalizeBothQuotas,
     processDataWithGaps,
     renderAlibabaQuotaCards,
     renderAllProvidersView,
@@ -221,8 +223,17 @@
     renderCyclesTable,
     renderOpenCodeQuotaCards,
     renderOverviewTable,
+    renderProviderKPIHTML,
     setupZenmuxUsage,
-    windowQuotaSampleHTML
+    windowQuotaSampleHTML,
+    zenmuxCardsHTML,
+    zenmuxEndpointRowsHTML,
+    zenmuxFractionPercent,
+    zenmuxGroupUsage,
+    zenmuxHistoryDatasets,
+    zenmuxUsageBucketLabel,
+    zenmuxUsageNumber,
+    zenmuxUsageRowsHTML
   });
   function loadHiddenQuotas() {
     try {
