@@ -218,6 +218,7 @@
     alibabaQuotaSetsMatch,
     alibabaShowReadError,
     anthropicQuotaLabel,
+    buildProviderCardDatasets,
     chartStaleMark,
     closeModal,
     closeProviderSettingsModal,
@@ -226,6 +227,7 @@
     hideDetailModal,
     initNotificationCenter,
     isChartSeriesKey,
+    normalizeBothQuotas,
     openAntigravityModal,
     openCopilotModal,
     openProviderSettingsModal,
@@ -238,10 +240,19 @@
     renderCommandCodeQuotaCards,
     renderCyclesTable,
     renderOverviewTable,
+    renderProviderKPIHTML,
     setupProviderSelector,
     setupZenmuxUsage,
     showDetailModal,
-    windowQuotaSampleHTML
+    windowQuotaSampleHTML,
+    zenmuxCardsHTML,
+    zenmuxEndpointRowsHTML,
+    zenmuxFractionPercent,
+    zenmuxGroupUsage,
+    zenmuxHistoryDatasets,
+    zenmuxUsageBucketLabel,
+    zenmuxUsageNumber,
+    zenmuxUsageRowsHTML
   });
   Object.assign(globalThis, {
     allViewEntryIsWaiting,
