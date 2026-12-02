@@ -755,7 +755,7 @@ func TestMenubarPageRendersLoopbackBootstrap(t *testing.T) {
 		// Extract a coarse slice of closeMenubar for the dangerous redirect.
 		idx := strings.Index(js, "function closeMenubar()")
 		slice := js[idx:]
-		if end := strings.Index(slice, "\n    async function "); end > 0 {
+		if end := strings.Index(slice, "\nasync function "); end > 0 {
 			slice = slice[:end]
 		}
 		if strings.Contains(slice, `window.location.href = "/"`) {

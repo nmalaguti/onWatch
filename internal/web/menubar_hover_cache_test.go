@@ -338,13 +338,13 @@ function render() {}
 
 // init() runs before the first fetch and its first render, so every binding
 // the render and snapshot-restore paths read must already be initialized.
-// Calling init() from the middle of the IIFE (above the snapshot generation
+// Calling init() from the middle of the script (above the snapshot generation
 // counters) threw a temporal-dead-zone ReferenceError and left the popover
 // stuck on "Loading" with no provider cards.
 func TestMenubarInitRunsAfterTopLevelBindings(t *testing.T) {
 	js := readMenubarJS(t)
 
-	initCall := strings.Index(js, "\n    init();")
+	initCall := strings.Index(js, "\ninit();")
 	if initCall < 0 {
 		t.Fatal("the popover script is missing the top-level init() call")
 	}
