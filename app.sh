@@ -85,7 +85,7 @@ if [[ $# -eq 0 ]]; then
     exit 0
 fi
 
-# Build, run, smoke and release embed static/app.js, so they also set
+# Build, run, smoke and release embed the committed JS bundles, so they also set
 # DO_GENERATE and never ship a stale bundle.
 for arg in "$@"; do
     case "$arg" in
