@@ -48,20 +48,32 @@ export async function mountMenubar({ data } = {}) {
     document.body.append(block);
   }
   const legacy = await import('../menubar/legacy.js');
-  mounted = { state: legacy.state, asLoaded: structuredClone(legacy.state) };
+  mounted = {
+    state: legacy.state,
+    asLoaded: structuredClone(legacy.state),
+    pageNodes: new Set(document.body.children),
+  };
   return { ...legacy };
 }
 
-// resetMenubar puts the page back after each test. The mounted nodes stay:
-// legacy.js holds references to them, so remounting would leave the script
-// driving elements that are no longer on the page. Its markup cache goes with
-// the body's contents, or the next render of the same card would write nothing.
+// resetMenubar puts the page back after each test: the state it loaded with, the
+// page's own nodes and an empty body, and no stub or mock left behind. The
+// mounted nodes stay - legacy.js holds references to them, so remounting would
+// leave the script driving elements that are no longer on the page - and what a
+// test added around them is removed, or the page's own queries would keep
+// finding it. The body's markup cache goes with its contents, or a later render
+// of the same card would write nothing.
 export function resetMenubar() {
   if (!mounted) {
     return;
   }
   for (const key of Object.keys(mounted.state)) delete mounted.state[key];
   Object.assign(mounted.state, structuredClone(mounted.asLoaded));
+  for (const child of [...document.body.children]) {
+    if (!mounted.pageNodes.has(child)) {
+      child.remove();
+    }
+  }
   const body = document.getElementById('menubar-body');
   body.innerHTML = '';
   delete body.__onwatchHTML;
