@@ -63,7 +63,7 @@ class PanelHost:
         self._window.connect("leave-notify-event", self._on_leave)
         self._window.connect("enter-notify-event", self._on_enter)
 
-        # UserContentManager so menubar.html can call
+        # UserContentManager so the menubar page's script can call
         # webkit.messageHandlers.onwatchAction.postMessage("close")
         self._ucm = WebKit2.UserContentManager()
         self._ucm.register_script_message_handler("onwatchAction")

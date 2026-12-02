@@ -55,6 +55,22 @@
       "linter": {
         "rules": { "preset": "none" }
       }
+    },
+    {
+      // The menubar page's script: the page's own inline script, dedented by
+      // the page's 8-space indent, template literals included (their
+      // indentation only aligns the HTML the script builds), minus the IIFE it
+      // wrapped itself in, which the bundle provides, with its data-block
+      // reader rewritten. A reformat would bury what the move changed and
+      // rewrite its double quotes to the configured single ones, so it gets
+      // legacy.js's treatment until the file is refactored. The plugins still
+      // run over it.
+      "includes": ["menubar/legacy.js"],
+      "formatter": { "enabled": false },
+      "assist": { "enabled": false },
+      "linter": {
+        "rules": { "preset": "none" }
+      }
     }
   ]
 }

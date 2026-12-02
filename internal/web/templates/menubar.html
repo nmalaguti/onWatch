@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>onWatch Menubar</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="stylesheet" href="{{.BasePath}}/static/mistral-recovery.css?v={{mistralRecoveryVersion}}">
+    <link rel="stylesheet" href="{{.BasePath}}/static/menubar.css?v={{menubarVersion}}">
+</head>
+<body>
+    <main class="menubar-shell menubar-view-standard" id="menubar-shell">
+        <header class="menubar-header">
+            <div class="header-cluster">
+                <div class="brand-mark" aria-hidden="true" id="brand-mark"></div>
+                <div class="header-value" id="header-value">onWatch</div>
+                <div class="header-meta">
+                    <span id="header-count">0</span>
+                    <span class="meta-divider"></span>
+                    <span id="header-updated">--</span>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button class="icon-button" id="view-toggle" aria-label="Change menubar density" title="Change density">
+                    <span class="view-pill" id="view-pill">Default</span>
+                </button>
+                <button class="icon-button" id="settings-toggle" aria-label="Open menubar settings" title="Settings"></button>
+                <button class="icon-button" id="close-button" aria-label="Close menubar" title="Close"></button>
+            </div>
+        </header>
+
+        <section class="menubar-body" id="menubar-body" aria-live="polite"></section>
+
+        <footer class="menubar-footer">
+            <button class="footer-refresh" id="refresh-button" type="button" aria-label="Refresh menubar data" title="Refresh">
+                <span id="refresh-icon"></span>
+            </button>
+            <div class="footer-links">
+                <span class="footer-version" id="footer-version">v-</span>
+                <a class="footer-link" id="footer-github" href="https://github.com/onllm-dev/onwatch" target="_blank" rel="noopener noreferrer" aria-label="GitHub" title="GitHub">GitHub</a>
+                <a class="footer-link" id="footer-support" href="https://github.com/onllm-dev/onwatch/issues" target="_blank" rel="noopener noreferrer" aria-label="Support" title="Support">Support</a>
+                <a class="footer-link" id="footer-onllm" href="https://onllm.dev" target="_blank" rel="noopener noreferrer" aria-label="onllm.dev" title="onllm.dev">onllm.dev</a>
+            </div>
+        </footer>
+
+        <section class="settings-panel hidden" id="settings-panel" aria-hidden="true">
+            <div class="settings-header">
+                <button class="icon-button" id="settings-back" aria-label="Close settings" title="Back"></button>
+                <div class="settings-title">Settings</div>
+                <button class="icon-button" id="settings-close" aria-label="Close settings" title="Close"></button>
+            </div>
+            <div class="settings-body" id="settings-body"></div>
+            <div class="settings-footer">
+                <div class="settings-hint" id="settings-note">tray + local</div>
+                <button class="save-button" id="settings-save" type="button">Done</button>
+            </div>
+        </section>
+    </main>
+
+    <script src="{{.BasePath}}/static/mistral-recovery.js?v={{mistralRecoveryVersion}}"></script>
+    <script src="{{.BasePath}}/static/peak-hours.js?v={{peakHoursVersion}}"></script>
+    <script type="application/json" id="onwatch-menubar-data">{{.Data}}</script>
+    <script src="{{.BasePath}}/static/menubar.js?v={{menubarVersion}}"></script>
+</body>
+</html>

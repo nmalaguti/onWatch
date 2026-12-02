@@ -35,9 +35,10 @@ ${CYAN}FLAGS:${NC}
     --build,   -b                  Build production binary (macOS includes menubar support)
     --test,    -t                  Run all tests: Go with race detection and coverage, then the dashboard JS tests
     --smoke,   -s                  Quick validation: vet + build check + short tests
-    --generate, -g                 Rebuild internal/web/static/app.js from internal/web/frontend/
+    --generate, -g                 Rebuild internal/web/static/app.js and static/menubar.js
+                                   from internal/web/frontend/
                                    (--build, --run, --smoke and --release do this too;
-                                   build, run and smoke fall back to the committed bundle if it fails)
+                                   build, run and smoke fall back to the committed bundles if it fails)
     --run,     -r                  Build and run in debug mode (foreground)
     --release                      Run tests, then build release binaries
     --clean,   -c                  Remove binary, coverage files, dist/, test cache
@@ -52,7 +53,7 @@ ${CYAN}EXAMPLES:${NC}
     ./app.sh --build               # Build production binary
     ./app.sh --test                # Run full test suite
     ./app.sh --smoke               # Quick pre-commit check
-    ./app.sh --generate            # Rebuild the dashboard JS bundle after editing frontend/
+    ./app.sh --generate            # Rebuild the JS bundles after editing frontend/
     ./app.sh --clean --build --run  # Clean, rebuild, and run
     ./app.sh --deps --build --test  # Install deps, build, test
     ./app.sh --release              # Full release build (5 platforms)
@@ -88,7 +89,7 @@ if [[ $# -eq 0 ]]; then
     exit 0
 fi
 
-# Build, run, smoke and release embed static/app.js, so they also set
+# Build, run, smoke and release embed the committed JS bundles, so they also set
 # DO_GENERATE and never ship a stale bundle.
 for arg in "$@"; do
     case "$arg" in
@@ -196,40 +197,58 @@ do_clean() {
     success "Clean complete."
 }
 
-# static/app.js is generated from internal/web/frontend/ by esbuild (a Go tool
-# dependency) and committed, so a plain `go build` works too.
+# static/app.js and static/menubar.js are generated from internal/web/frontend/
+# by esbuild (a Go tool dependency) and committed, so a plain `go build` works too.
 #
 # When regenerating fails (offline with an empty module cache, say) and the
-# bundle was only needed for a build, run or smoke check, the committed
-# static/app.js is used instead, restored first in case esbuild left it half
-# written. An explicit --generate or --release still fails.
+# bundles were only needed for a build, run or smoke check, the committed
+# static/app.js and static/menubar.js are used instead, restored first in case
+# esbuild left one half written. An explicit --generate or --release still fails.
 do_generate() {
-    info "Bundling dashboard JS (go generate ./internal/web)..."
-    local bundle="$SCRIPT_DIR/internal/web/static/app.js"
-    local backup=""
-    if [[ -f "$bundle" ]]; then
-        backup=$(mktemp)
-        cp "$bundle" "$backup"
-    fi
+    info "Bundling JS (go generate ./internal/web)..."
+    local static="$SCRIPT_DIR/internal/web/static"
+    local names=(app.js menubar.js)
+    local backups=() name backup
+    for name in "${names[@]}"; do
+        backup=""
+        if [[ -f "$static/$name" ]]; then
+            backup=$(mktemp)
+            cp "$static/$name" "$backup"
+        fi
+        backups+=("$backup")
+    done
+    restore_bundles() {
+        local i
+        for i in "${!names[@]}"; do
+            if [[ -n "${backups[$i]}" ]]; then cp "${backups[$i]}" "$static/${names[$i]}"; fi
+        done
+    }
+    drop_backups() {
+        local b
+        for b in "${backups[@]}"; do
+            if [[ -n "$b" ]]; then rm -f "$b"; fi
+        done
+    }
     if (cd "$SCRIPT_DIR" && go generate ./internal/web); then
-        [[ -n "$backup" ]] && rm -f "$backup"
+        drop_backups
         return 0
     fi
-    if $GENERATE_REQUIRED || [[ -z "$backup" ]]; then
-        [[ -n "$backup" ]] && { cp "$backup" "$bundle"; rm -f "$backup"; }
+    if $GENERATE_REQUIRED || [[ -z "${backups[0]}" ]]; then
+        restore_bundles
+        drop_backups
         error "go generate ./internal/web failed."
         return 1
     fi
     if ! git -C "$SCRIPT_DIR" diff --quiet HEAD -- internal/web/frontend ||
        [[ -n "$(git -C "$SCRIPT_DIR" ls-files --others --exclude-standard -- internal/web/frontend)" ]]; then
-        cp "$backup" "$bundle"
-        rm -f "$backup"
+        restore_bundles
+        drop_backups
         error "Bundle fallback refused: frontend sources differ from HEAD, or not a git checkout."
         return 1
     fi
-    cp "$backup" "$bundle"
-    rm -f "$backup"
-    warn "go generate ./internal/web failed; building with the committed internal/web/static/app.js."
+    restore_bundles
+    drop_backups
+    warn "go generate ./internal/web failed; building with the committed internal/web/static/app.js and menubar.js."
     warn "Frontend sources are unchanged. Run ./app.sh --generate once the module cache or network is back."
 }
 
