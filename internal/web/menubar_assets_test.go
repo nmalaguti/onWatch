@@ -51,4 +51,7 @@ func TestMenubarAssetFingerprintCoversBothFiles(t *testing.T) {
 	if got := fingerprint(js, css); got == base {
 		t.Fatal("the parts must be fingerprinted in order")
 	}
+	if fingerprint([]byte("ab"), []byte("c")) == fingerprint([]byte("a"), []byte("bc")) {
+		t.Fatal("moving a byte from one part to the next must change the fingerprint")
+	}
 }

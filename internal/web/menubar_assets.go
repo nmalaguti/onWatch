@@ -2,6 +2,7 @@ package web
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"html/template"
 )
@@ -27,10 +28,15 @@ var menubarTemplateFuncs = template.FuncMap{
 	"menubarVersion": func() string { return menubarAssetVersion },
 }
 
-// fingerprint is the SHA-256 hex digest of the parts, in order.
+// fingerprint is the SHA-256 hex digest of the parts, in order. Each part is
+// written after its own length, so moving a byte across a part boundary changes
+// the digest instead of leaving the same stream.
 func fingerprint(parts ...[]byte) string {
 	digest := sha256.New()
 	for _, part := range parts {
+		var length [8]byte
+		binary.BigEndian.PutUint64(length[:], uint64(len(part)))
+		digest.Write(length[:])
 		digest.Write(part)
 	}
 	return fmt.Sprintf("%x", digest.Sum(nil))
