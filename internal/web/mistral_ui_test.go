@@ -10,13 +10,10 @@ func TestMistralRecoveryUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := staticFS.ReadFile("static/menubar.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := strings.Index(string(page), "window.__onwatchBrowserGrantResult =")
-	end := strings.Index(string(page)[start:], "if (footerVersion)") + start
-	bridge := string(page)[start:end]
+	js := readMenubarJS(t)
+	start := strings.Index(js, "window.__onwatchBrowserGrantResult =")
+	end := strings.Index(js[start:], "if (footerVersion)") + start
+	bridge := js[start:end]
 	test := `
 const assert = require('node:assert/strict');
 const timers = new Map(); let timerID = 0;
@@ -81,12 +78,9 @@ global.window = new EventTarget(); global.document = new EventTarget(); document
 // The quick view must keep working for every provider if the recovery
 // controller script fails to load.
 func TestMenubarSurvivesMissingMistralRecovery(t *testing.T) {
-	page, err := staticFS.ReadFile("static/menubar.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := strings.Index(string(page), "const mistralRecovery =")
-	end := strings.Index(string(page), "window.__onwatchBrowserGrantResult =")
+	js := readMenubarJS(t)
+	start := strings.Index(js, "const mistralRecovery =")
+	end := strings.Index(js, "window.__onwatchBrowserGrantResult =")
 	if start < 0 || end < start {
 		t.Fatal("recovery bootstrap not found")
 	}
@@ -95,7 +89,7 @@ const assert = require('node:assert/strict');
 global.window = {};
 const body = {}; const API_BASE = ''; const sendNativeAction = () => false;
 const loadSnapshot = async () => {}; const render = () => {}; const state = {};
-` + string(page)[start:end] + `
+` + js[start:end] + `
 assert.equal(mistralRecovery.markup({reason:'no_session',canRetry:true}, 'reconnect'), '');
 mistralRecovery.grantResult('cancelled'); mistralRecovery.hide();
 mistralRecovery.suspended = false;

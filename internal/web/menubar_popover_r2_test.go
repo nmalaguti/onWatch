@@ -11,9 +11,9 @@ import (
 // reader must validate the nested card/quota shapes the renderer needs and
 // clear any entry that fails.
 func TestMenubarCorruptCacheValidation(t *testing.T) {
-	html := readMenubarHTML(t)
+	js := readMenubarJS(t)
 
-	slice := menubarSlice(t, html, "function isRenderableProviderCard(", "function resolveThemeMode(")
+	slice := menubarSlice(t, js, "function isRenderableProviderCard(", "function resolveThemeMode(")
 
 	script := `
 const assert = require('node:assert/strict');
@@ -64,10 +64,10 @@ assert.equal(full.providers[0].quotas[0].percent, 40);
 // the cached first paint is guarded, so a render exception clears the entry,
 // resets to the empty state and lets initialization fetch normally.
 func TestMenubarCorruptCacheRecovery(t *testing.T) {
-	html := readMenubarHTML(t)
+	js := readMenubarJS(t)
 
-	initSlice := menubarSlice(t, html, "async function init()", "async function loadPreferences(")
-	cacheSlice := menubarSlice(t, html, "function isRenderableProviderCard(", "function resolveThemeMode(")
+	initSlice := menubarSlice(t, js, "async function init()", "async function loadPreferences(")
+	cacheSlice := menubarSlice(t, js, "function isRenderableProviderCard(", "function resolveThemeMode(")
 
 	// init must paint through the guarded helper and still fetch.
 	if !strings.Contains(initSlice, "restoreCachedSnapshotSafely()") {
@@ -141,9 +141,9 @@ async function loadSnapshot() { fetches += 1; }
 // Manual, periodic, native-show and recovery refreshes overlap. A response
 // that completes out of order must not replace newer live or persisted state.
 func TestMenubarSnapshotResponseOrdering(t *testing.T) {
-	html := readMenubarHTML(t)
+	js := readMenubarJS(t)
 
-	slice := menubarSlice(t, html, "let snapshotGeneration = 0;", "async function refreshData(")
+	slice := menubarSlice(t, js, "let snapshotGeneration = 0;", "async function refreshData(")
 
 	script := `
 const assert = require('node:assert/strict');
@@ -225,11 +225,12 @@ const respond = (index, snapshot) => pending[index]({ ok: true, json: async () =
 // account at 100% still reads red, with attention carried by a ring. A card
 // that is merely healthy but stale gets no attention treatment at all.
 func TestMenubarAttentionDotPreservesSeverity(t *testing.T) {
-	html := readMenubarHTML(t)
+	js := readMenubarJS(t)
+	css := readMenubarCSS(t)
 
 	// Structurally, the attention rule must not set a background; severity
 	// classes own the fill. It carries an amber ring plus halo.
-	rule := menubarSlice(t, html, ".provider-status-dot.status-attention {", "}")
+	rule := menubarSlice(t, css, ".provider-status-dot.status-attention {", "}")
 	if strings.Contains(rule, "background:") {
 		t.Fatalf("the attention rule must not override the severity background:\n%s", rule)
 	}
@@ -240,7 +241,7 @@ func TestMenubarAttentionDotPreservesSeverity(t *testing.T) {
 		t.Fatalf("the attention ring must use the themed attention variables:\n%s", rule)
 	}
 
-	slice := menubarSlice(t, html, "function renderStandardCard(", "function renderStateCard(")
+	slice := menubarSlice(t, js, "function renderStandardCard(", "function renderStateCard(")
 
 	script := `
 const assert = require('node:assert/strict');

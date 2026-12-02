@@ -8,10 +8,11 @@ WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
 
-# Frontend stage: bundles internal/web/frontend into static/app.js with esbuild
-# (a go.mod tool dependency), so the image never embeds a stale committed bundle.
-# The output is plain JS, so it also runs on the build host's platform and a
-# multi-arch build does not compile esbuild under emulation.
+# Frontend stage: bundles internal/web/frontend into static/app.js and
+# static/menubar.js with esbuild (a go.mod tool dependency), so the image never
+# embeds a stale committed bundle. The output is plain JS, so it also runs on the
+# build host's platform and a multi-arch build does not compile esbuild under
+# emulation.
 FROM --platform=$BUILDPLATFORM modules AS frontend
 COPY internal/web/generate.go internal/web/
 COPY internal/web/frontend internal/web/frontend
@@ -32,8 +33,9 @@ COPY --from=modules /go/pkg/mod /go/pkg/mod
 # Copy source code
 COPY . .
 
-# Use the freshly bundled dashboard JS, not the committed copy.
+# Use the freshly bundled JS, not the committed copies.
 COPY --from=frontend /build/internal/web/static/app.js internal/web/static/app.js
+COPY --from=frontend /build/internal/web/static/menubar.js internal/web/static/menubar.js
 
 # Build arguments for version info and target platform
 ARG VERSION=dev

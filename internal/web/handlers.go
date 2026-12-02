@@ -135,6 +135,7 @@ type Handler struct {
 	dashboardTmpl      *template.Template
 	loginTmpl          *template.Template
 	settingsTmpl       *template.Template
+	menubarTmpl        *template.Template
 	sessions           *SessionStore
 	config             *config.Config
 	metrics            *metrics.Metrics
@@ -851,6 +852,14 @@ func NewHandler(store *store.Store, tracker *tracker.Tracker, logger *slog.Logge
 		settingsTmpl = template.New("empty")
 	}
 
+	// Parse the menubar page on its own: it is a standalone document, not part
+	// of the dashboard layout.
+	menubarTmpl, err := template.New("").Funcs(recoveryTemplateFuncs).Funcs(peakHoursTemplateFuncs).Funcs(menubarTemplateFuncs).ParseFS(templatesFS, "templates/menubar.html")
+	if err != nil {
+		logger.Error("failed to parse menubar template", "error", err)
+		menubarTmpl = template.New("empty")
+	}
+
 	h := &Handler{
 		responses:     newResponseCache(),
 		store:         store,
@@ -859,6 +868,7 @@ func NewHandler(store *store.Store, tracker *tracker.Tracker, logger *slog.Logge
 		dashboardTmpl: dashboardTmpl,
 		loginTmpl:     loginTmpl,
 		settingsTmpl:  settingsTmpl,
+		menubarTmpl:   menubarTmpl,
 		sessions:      sessions,
 		config:        cfg,
 		metrics:       metrics.New(),
