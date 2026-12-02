@@ -84,7 +84,7 @@ make lint                 # go fmt + go vet
 make coverage             # HTML coverage report
 ```
 
-The dashboard JS is not covered by `make lint`: it is linted and formatted with Biome, `cd internal/web/frontend && npm run lint` / `npm run format`, which CI and `./app.sh --test` also run. `static/app.js` and `static/menubar.js` are generated from `internal/web/frontend/` by `./app.sh --generate` and committed, never edited by hand; `internal/web/frontend/menubar/main.js` gets `legacy.js`'s treatment, not a full exemption: the formatter and the recommended lint rules are off for it, while the two rules in `plugins/` still apply, as they do to `legacy.js`. It is the popover's script moved out of the page with the text kept as it was apart from its data-block reader, so a reformat would bury what changed and rewrite its double quotes.
+The dashboard JS is not covered by `make lint`: it is linted and formatted with Biome, `cd internal/web/frontend && npm run lint` / `npm run format`, which CI and `./app.sh --test` also run. `static/app.js` and `static/menubar.js` are generated from `internal/web/frontend/` by `./app.sh --generate` and committed, never edited by hand; `internal/web/frontend/menubar/main.js` gets `legacy.js`'s treatment, not a full exemption: the formatter and the recommended lint rules are off for it, while the two rules in `plugins/` still apply, as they do to `legacy.js`. It is the page's inline script dedented by the page's 8-space indent, with its data-block reader rewritten and the contents of its template literals left alone (they render into the DOM), so a reformat would bury what changed and rewrite its double quotes to the configured single ones.
 
 ---
 
