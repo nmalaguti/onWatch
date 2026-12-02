@@ -1,0 +1,16 @@
+// A bare Date#toLocaleTimeString() formats in the browser's own timezone, so it
+// ignores the dashboard's timezone setting (see formatDateTime and friends in
+// legacy.js). Biome has no built-in rule for this call, so it lives here.
+//
+// Only a call with no arguments matches: a call that passes a locale and
+// options is explicit about its timezone and is allowed. Suppress one with
+// `biome-ignore lint/plugin: <reason>` on the line above.
+or {
+    `$d.toLocaleTimeString()`,
+    `$d?.toLocaleTimeString()`
+} as $call where {
+    register_diagnostic(
+        span = $call,
+        message = "a bare toLocaleTimeString() ignores the dashboard's timezone setting; pass a locale and options with timeZone, or use the timezone-aware formatters"
+    )
+}

@@ -1,0 +1,61 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+
+  // The dashboard JS had no linter or formatter. Biome does both in one tool,
+  // so there is no ESLint + Prettier pair to keep in step.
+  "files": {
+    // The dashboard JS only: legacy.js, main.js, the vitest config and the
+    // tests, never node_modules or the generated bundle.
+    "includes": ["**/*.js", "**/*.mjs", "!**/node_modules"]
+  },
+
+  "formatter": {
+    // These match .editorconfig at the repo root, which a formatter run from
+    // this folder cannot see; useEditorconfig keeps an editor that opens the
+    // repo root on the same settings.
+    "useEditorconfig": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 110,
+    "lineEnding": "lf"
+  },
+
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
+
+  "linter": {
+    "enabled": true,
+    "rules": {
+      // The `test` domain is on by itself: Biome sees vitest in package.json and
+      // adds its rules (no focused or skipped tests, no exports or duplicate
+      // hooks in tests). noSkippedTests is in that domain but not recommended,
+      // and focused or skipped tests drop coverage silently, so both are errors
+      // here rather than warnings that a lint run passes over.
+      "preset": "recommended",
+      "suspicious": {
+        "noFocusedTests": "error",
+        "noSkippedTests": "error"
+      }
+    }
+  },
+
+  "plugins": ["./plugins/no-bare-to-locale-time-string.grit"],
+
+  "overrides": [
+    {
+      // legacy.js is 14.8k lines of unmigrated dashboard code. Formatting it
+      // would bury the diff and conflict with every upstream rebase, and its
+      // style is not the project's. The formatter is turned on per module as
+      // legacy.js is split up, so it gets exactly one rule: the plugin.
+      "includes": ["legacy.js"],
+      "formatter": { "enabled": false },
+      "assist": { "enabled": false },
+      "linter": {
+        "rules": { "preset": "none" }
+      }
+    }
+  ]
+}
