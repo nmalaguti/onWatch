@@ -229,8 +229,10 @@ const State = {
 Object.assign(globalThis, {
   State,
   accountOverviewCardHTML,
+  chartStaleMark,
   fetchCodexUsage,
   fetchHistory,
+  markHistoryFailureStale,
   renderAllProvidersView,
   renderCodexAccountSections,
   renderCodexQuotaCards,
