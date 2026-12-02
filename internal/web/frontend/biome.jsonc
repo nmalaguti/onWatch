@@ -57,11 +57,11 @@
       }
     },
     {
-      // The menubar page's script, a 2.5k-line byte-for-byte move out of the
-      // page. It stays as it was moved: a reformat would bury what the move
-      // changed and rewrite its double quotes to the configured single ones, so
-      // it gets legacy.js's treatment until the file is refactored. The plugins
-      // still run over it.
+      // The menubar page's script, a 2.5k-line move out of the page that kept
+      // the text as it was apart from its data-block reader. A reformat would
+      // bury what the move changed and rewrite its double quotes to the
+      // configured single ones, so it gets legacy.js's treatment until the file
+      // is refactored. The plugins still run over it.
       "includes": ["menubar/main.js"],
       "formatter": { "enabled": false },
       "assist": { "enabled": false },
