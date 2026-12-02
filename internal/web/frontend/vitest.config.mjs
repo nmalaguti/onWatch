@@ -4,9 +4,11 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.js'],
     environment: 'happy-dom',
-    // A fresh vm context per file keeps the isolation (legacy.js re-evaluated,
-    // State not shared); happy-dom is then set up once per worker lane instead
-    // of once per file. Vitest marks the vm pools experimental.
+    // happy-dom's cold start (module load and warm-up, ~300ms) is paid once per
+    // worker lane rather than once per file; each file still gets a fresh vm
+    // context, so legacy.js is re-evaluated and State is not shared. Not
+    // isolate: false, which leaks globals, vi.stubGlobal stubs and State between
+    // files in a lane. The vm pools are experimental: delete this line for forks.
     pool: 'vmThreads',
   },
 });
