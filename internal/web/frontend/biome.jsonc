@@ -64,7 +64,7 @@
       // rewrite its double quotes to the configured single ones, so it gets
       // legacy.js's treatment until the file is refactored. The plugins still
       // run over it.
-      "includes": ["menubar/main.js"],
+      "includes": ["menubar/legacy.js"],
       "formatter": { "enabled": false },
       "assist": { "enabled": false },
       "linter": {
