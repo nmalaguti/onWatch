@@ -844,8 +844,8 @@ func TestCommandCodeStaticAssetsWired(t *testing.T) {
 	if !strings.Contains(dashboardHTML, "quota-grid-commandcode") {
 		t.Error("dashboard.html is missing the commandcode grid")
 	}
-	if !strings.Contains(menubarHTML, "provider-icon-commandcode") {
-		t.Error("menubar.html is missing the commandcode icon class")
+	if !strings.Contains(readMenubarCSS(t), "provider-icon-commandcode") {
+		t.Error("menubar.css is missing the commandcode icon class")
 	}
 	// The menubar quota line must render credit windows with a unit suffix:
 	// "5.37/14.00 cr" grounds the arc the same way "$21.26/$69.87" does for

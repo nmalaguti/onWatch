@@ -18,6 +18,17 @@ func readMenubarHTML(t *testing.T) string {
 	return string(page)
 }
 
+// readMenubarCSS loads the popover stylesheet, which the page links instead of
+// carrying it inline.
+func readMenubarCSS(t *testing.T) string {
+	t.Helper()
+	css, err := staticFS.ReadFile("static/menubar.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(css)
+}
+
 // menubarSlice returns the HTML between two anchors, failing when either is
 // missing. The node-driven tests run the page's own JS, so the anchors must
 // stay stable.
@@ -168,10 +179,10 @@ assert.ok(!card.includes("display:none"), "paused card must not hide its numbers
 // variables the rules read have to exist under the default (dark) root and
 // under the light override, and the tooltip needs a light-surface shadow.
 func TestMenubarAttentionDotThemeCoverage(t *testing.T) {
-	html := readMenubarHTML(t)
+	css := readMenubarCSS(t)
 
-	darkRoot := menubarSlice(t, html, ":root {", ":root[data-theme=\"light\"] {")
-	lightRoot := menubarSlice(t, html, ":root[data-theme=\"light\"] {", "* {")
+	darkRoot := menubarSlice(t, css, ":root {", ":root[data-theme=\"light\"] {")
+	lightRoot := menubarSlice(t, css, ":root[data-theme=\"light\"] {", "* {")
 
 	for _, variable := range []string{"--attention:", "--attention-halo:"} {
 		if !strings.Contains(darkRoot, variable) {
@@ -182,13 +193,13 @@ func TestMenubarAttentionDotThemeCoverage(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(html, ".provider-status-dot.status-attention") {
+	if !strings.Contains(css, ".provider-status-dot.status-attention") {
 		t.Error("the attention dot rule is missing")
 	}
-	if !strings.Contains(html, ".provider-status-tip") {
+	if !strings.Contains(css, ".provider-status-tip") {
 		t.Error("the tooltip rule is missing")
 	}
-	if !strings.Contains(html, ":root[data-theme=\"light\"] .provider-status-tip") {
+	if !strings.Contains(css, ":root[data-theme=\"light\"] .provider-status-tip") {
 		t.Error("the tooltip has no light-theme rule")
 	}
 }

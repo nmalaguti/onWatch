@@ -226,10 +226,11 @@ const respond = (index, snapshot) => pending[index]({ ok: true, json: async () =
 // that is merely healthy but stale gets no attention treatment at all.
 func TestMenubarAttentionDotPreservesSeverity(t *testing.T) {
 	html := readMenubarHTML(t)
+	css := readMenubarCSS(t)
 
 	// Structurally, the attention rule must not set a background; severity
 	// classes own the fill. It carries an amber ring plus halo.
-	rule := menubarSlice(t, html, ".provider-status-dot.status-attention {", "}")
+	rule := menubarSlice(t, css, ".provider-status-dot.status-attention {", "}")
 	if strings.Contains(rule, "background:") {
 		t.Fatalf("the attention rule must not override the severity background:\n%s", rule)
 	}

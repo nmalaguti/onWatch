@@ -420,13 +420,20 @@ func TestZenmuxMenubarIconWired(t *testing.T) {
 	}
 	html := string(page)
 	for _, needle := range []string{
-		`.provider-icon-zenmux {`,
-		`/static/icons/zenmux.svg`,
 		`case "zenmux":`,
 		`return "provider-icon-zenmux";`,
 	} {
 		if !strings.Contains(html, needle) {
-			t.Errorf("menubar.html is missing %q", needle)
+			t.Errorf("the menubar page script is missing %q", needle)
+		}
+	}
+	css := readMenubarCSS(t)
+	for _, needle := range []string{
+		`.provider-icon-zenmux {`,
+		`/static/icons/zenmux.svg`,
+	} {
+		if !strings.Contains(css, needle) {
+			t.Errorf("menubar.css is missing %q", needle)
 		}
 	}
 }

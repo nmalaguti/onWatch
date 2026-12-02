@@ -1222,7 +1222,7 @@ func (h *Handler) renderMenubarHTML(view menubar.ViewType, settings *menubar.Set
 	if version == "" {
 		version = "dev"
 	}
-	return strings.Replace(content, "__ONWATCH_MENUBAR_VERSION__", version, 1), nil
+	return strings.ReplaceAll(content, "__ONWATCH_MENUBAR_VERSION__", version), nil
 }
 
 func (h *Handler) buildMenubarProviderOptions(settings *menubar.Settings, providers []menubar.ProviderCard) []menubarProviderOption {
