@@ -157,13 +157,24 @@ global.Date = RealDate;
 // and ticker instead of the removed Anthropic promo code.
 func TestPeakHoursSharedChipWiring(t *testing.T) {
 	appJS := readStaticFile(t, "static/app.js")
-	menubarHTML := readStaticFile(t, "static/menubar.html")
+	menubarJS := readStaticFile(t, "static/menubar.js")
+	menubarCSS := readStaticFile(t, "static/menubar.css")
+	menubarHTML := readStaticFile(t, "templates/menubar.html")
 	layout := readStaticFile(t, "templates/layout.html")
 
-	for name, source := range map[string]string{"app.js": appJS, "menubar.html": menubarHTML} {
+	// The popover's promo code must be gone from every part of the page, not just
+	// its script: a leftover tag name or rule would still be a leftover.
+	for name, source := range map[string]string{
+		"app.js":       appJS,
+		"menubar.js":   menubarJS,
+		"menubar.css":  menubarCSS,
+		"menubar.html": menubarHTML,
+	} {
 		if strings.Contains(source, "promo-tag") || strings.Contains(source, "isAnthropicPeakHours") || strings.Contains(source, "activeAnthropicPromo") {
 			t.Errorf("%s still contains the removed Anthropic promo code", name)
 		}
+	}
+	for name, source := range map[string]string{"app.js": appJS, "menubar.js": menubarJS} {
 		if !strings.Contains(source, "OnWatchPeak") {
 			t.Errorf("%s must use the shared OnWatchPeak helper", name)
 		}
@@ -299,10 +310,17 @@ global.Date = RealDate;
 // Anthropic promo. The node run uses the page's own slice and the real shared
 // helper, so a wiring drift fails here.
 func TestMenubarPeakChipRendering(t *testing.T) {
-	html := readMenubarHTML(t)
-	slice := menubarSlice(t, html, "function peakChipHTML(", "function renderStateCard(")
-	if strings.Contains(html, "promo-tag") {
-		t.Fatal("menubar.html must not render the removed Anthropic promo tag")
+	menubarJS := readMenubarJS(t)
+	slice := menubarSlice(t, menubarJS, "function peakChipHTML(", "function renderStateCard(")
+	// The promo tag must be gone from the whole page: markup, rules and script.
+	for name, source := range map[string]string{
+		"menubar.html": readStaticFile(t, "templates/menubar.html"),
+		"menubar.css":  readStaticFile(t, "static/menubar.css"),
+		"menubar.js":   menubarJS,
+	} {
+		if strings.Contains(source, "promo-tag") {
+			t.Fatalf("%s must not render the removed Anthropic promo tag", name)
+		}
 	}
 
 	_, file, _, ok := runtime.Caller(0)

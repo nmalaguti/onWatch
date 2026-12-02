@@ -19,8 +19,8 @@ internal/
 ├── agent/                  # Background polling agents
 ├── web/                    # Dashboard server
 │   ├── handlers.go         # API endpoints
-│   ├── frontend/           # Dashboard JS source (ES modules); edit these
-│   ├── static/             # Embedded JS/CSS (embed.FS); app.js is generated from frontend/
+│   ├── frontend/           # JS source (ES modules); edit these. menubar/ is the popover page's script
+│   ├── static/             # Embedded JS/CSS (embed.FS); app.js and menubar.js are generated from frontend/
 │   └── templates/          # HTML templates
 ├── config/                 # Config + container detection
 └── notify/                 # Email + push notifications
@@ -68,7 +68,9 @@ npm run format                       # biome check --write --linter-enabled=fals
 npm test                             # vitest run
 ```
 
-Biome lints `legacy.js`, `main.js`, `vitest.config.mjs` and `test/`, and formats all of them but `legacy.js`: it gets no formatting and only the two rules in `plugins/` (no bare `toLocaleTimeString()`, and `initTimezoneBadge()` must be `async`: `plugins/no-bare-to-locale-time-string.grit`, `plugins/init-timezone-badge-async.grit`), because reformatting some 15k lines would bury the diff and conflict with every upstream rebase. A module split out of `legacy.js` is linted and formatted from the start; only `legacy.js` is exempt.
+Biome lints `legacy.js`, `main.js`, `vitest.config.mjs` and `test/`, and formats all of them but `legacy.js`: it gets no formatting and only the two rules in `plugins/` (no bare `toLocaleTimeString()`, and `initTimezoneBadge()` must be `async`: `plugins/no-bare-to-locale-time-string.grit`, `plugins/init-timezone-badge-async.grit`), because reformatting some 15k lines would bury the diff and conflict with every upstream rebase. A module split out of `legacy.js` is linted and formatted from the start; only `legacy.js` is exempt. `menubar/legacy.js`, the popover page's script, is exempt the same way: it is the page's inline script dedented by the page's 8-space indent, template literals included (their indentation only aligns the HTML the script builds), minus the IIFE it wrapped itself in (the bundle provides one), with its data-block reader rewritten. A reformat would bury what the move changed and rewrite its double quotes to the configured single ones, so it keeps `legacy.js`'s treatment until the file is refactored.
+
+`static/app.js` and `static/menubar.js` are both generated from `internal/web/frontend/` by esbuild and committed: the popover page loads `menubar.js`, the dashboard loads `app.js`, and neither page loads the other's bundle. Edit the sources under `frontend/` and run `./app.sh --generate` (or `go generate ./internal/web`); CI fails on a stale bundle.
 
 The Go pre-commit line above no longer covers these tests, so run `./app.sh --test-frontend` (or `--release`, which runs them too) when touching `internal/web/frontend/`; it lints with biome, then runs vitest. They are opt-in on purpose: `--test` stays Go only because npm runs as the developer, with access to the Keychain, `~/.claude` and provider API keys. `internal/web/frontend/.npmrc` sets `ignore-scripts=true` and CI installs with `npm ci --ignore-scripts`. `--test-frontend` fails clearly when npm is missing or node is older than 22.12 (the floor of vitest 5); CI runs them in the `Frontend tests` job on node 24. `legacy.js` has no exports yet, so a test imports it for its side effects and reads the functions it needs from `globalThis`: to test a new one, add its name to the `Object.assign(globalThis, ...)` block in `legacy.js` and run `./app.sh --generate` (or `go generate ./internal/web`). The tests read `legacy.js` itself, not the bundle; regenerating keeps the committed `static/app.js` in step, which CI checks. They run in vitest's `vmThreads` pool, so each file gets a fresh vm context: don't compare Node built-ins across the realm boundary (`instanceof Error` / `Array`), and `vmMemoryLimit` is the knob if the run starts recycling workers.
 
