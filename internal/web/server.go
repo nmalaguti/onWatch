@@ -204,8 +204,9 @@ func contentTypeHandler(next http.Handler) http.Handler {
 				w.Header().Set("Content-Type", "image/svg+xml")
 			}
 		}
-		if strings.HasSuffix(r.URL.Path, "app.js") {
-			// app.js must revalidate so frontend behavior updates are visible immediately.
+		if strings.HasSuffix(r.URL.Path, "app.js") || strings.HasSuffix(r.URL.Path, "menubar.js") {
+			// The bundles must revalidate so frontend behavior updates are visible
+			// immediately: a dev build's ?v= does not change between rebuilds.
 			w.Header().Set("Cache-Control", "no-cache")
 		} else {
 			// Immutable caching - other static assets are versioned via ?v= query param.
