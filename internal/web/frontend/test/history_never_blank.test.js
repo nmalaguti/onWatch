@@ -21,8 +21,13 @@ const row = {
 
 const failures = [
   ['an error body', async () => ({ ok: true, status: 200, json: async () => ({ error: 'boom' }) })],
-  // The body is a valid empty range here, so only the status rejects it.
-  ['an HTTP 500', async () => ({ ok: false, status: 500, json: async () => [] })],
+  // The body is a valid empty range here, so only the status can reject it.
+  ['an HTTP 500 with an empty body', async () => ({ ok: false, status: 500, json: async () => [] })],
+  // And the error body a failed request usually carries must not be charted either.
+  [
+    'an HTTP 500 with an error body',
+    async () => ({ ok: false, status: 500, json: async () => ({ error: 'boom' }) }),
+  ],
   [
     'a network error',
     async () => {
