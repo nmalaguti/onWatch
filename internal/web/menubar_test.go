@@ -764,6 +764,19 @@ func TestMenubarPageRendersLoopbackBootstrap(t *testing.T) {
 	}
 }
 
+// renderMenubarPage renders the quick view for a base path. The page needs only
+// the config, the version and the settings, so no store is opened.
+func renderMenubarPage(t *testing.T, basePath string, settings *menubar.Settings) string {
+	t.Helper()
+	h := NewHandler(nil, nil, nil, nil, &config.Config{BasePath: basePath})
+	h.SetVersion("test-version")
+	page, err := h.renderMenubarHTML(menubar.ViewStandard, settings)
+	if err != nil {
+		t.Fatalf("renderMenubarHTML returned error: %v", err)
+	}
+	return page
+}
+
 // The page's server data is a JSON script block, so a settings string that
 // looks like markup must not close it or open an HTML comment: html/template
 // encodes the value as a JS literal, and the block must still parse back to the

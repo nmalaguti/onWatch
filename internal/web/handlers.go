@@ -854,7 +854,7 @@ func NewHandler(store *store.Store, tracker *tracker.Tracker, logger *slog.Logge
 
 	// Parse the menubar page on its own: it is a standalone document, not part
 	// of the dashboard layout.
-	menubarTmpl, err := template.New("").Funcs(recoveryTemplateFuncs).Funcs(peakHoursTemplateFuncs).ParseFS(templatesFS, "templates/menubar.html")
+	menubarTmpl, err := template.New("").Funcs(recoveryTemplateFuncs).Funcs(peakHoursTemplateFuncs).Funcs(menubarTemplateFuncs).ParseFS(templatesFS, "templates/menubar.html")
 	if err != nil {
 		logger.Error("failed to parse menubar template", "error", err)
 		menubarTmpl = template.New("empty")
