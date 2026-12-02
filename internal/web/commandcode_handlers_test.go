@@ -817,6 +817,7 @@ func TestCommandCodeStaticAssetsWired(t *testing.T) {
 	appJS := readStaticAppJS(t)
 	dashboardHTML := readStaticFile(t, "templates/dashboard.html")
 	menubarJS := readStaticFile(t, "static/menubar.js")
+	menubarCSS := readMenubarCSS(t)
 
 	for _, needle := range []string{
 		"quota-grid-commandcode",
@@ -846,7 +847,7 @@ func TestCommandCodeStaticAssetsWired(t *testing.T) {
 	if !strings.Contains(dashboardHTML, "quota-grid-commandcode") {
 		t.Error("dashboard.html is missing the commandcode grid")
 	}
-	if !strings.Contains(readMenubarCSS(t), "provider-icon-commandcode") {
+	if !strings.Contains(menubarCSS, "provider-icon-commandcode") {
 		t.Error("menubar.css is missing the commandcode icon class")
 	}
 	// The menubar quota line must render credit windows with a unit suffix:

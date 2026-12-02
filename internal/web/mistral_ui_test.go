@@ -17,10 +17,10 @@ func TestMistralRecoveryUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page := readMenubarJS(t)
-	start := strings.Index(page, "window.__onwatchBrowserGrantResult =")
-	end := strings.Index(page[start:], "if (footerVersion)") + start
-	bridge := page[start:end]
+	js := readMenubarJS(t)
+	start := strings.Index(js, "window.__onwatchBrowserGrantResult =")
+	end := strings.Index(js[start:], "if (footerVersion)") + start
+	bridge := js[start:end]
 	test := `
 const assert = require('node:assert/strict');
 const timers = new Map(); let timerID = 0;
@@ -95,9 +95,9 @@ func TestMenubarSurvivesMissingMistralRecovery(t *testing.T) {
 	if err != nil {
 		t.Skip("node required for browser controller tests")
 	}
-	page := readMenubarJS(t)
-	start := strings.Index(page, "const mistralRecovery =")
-	end := strings.Index(page, "window.__onwatchBrowserGrantResult =")
+	js := readMenubarJS(t)
+	start := strings.Index(js, "const mistralRecovery =")
+	end := strings.Index(js, "window.__onwatchBrowserGrantResult =")
 	if start < 0 || end < start {
 		t.Fatal("recovery bootstrap not found")
 	}
@@ -106,7 +106,7 @@ const assert = require('node:assert/strict');
 global.window = {};
 const body = {}; const API_BASE = ''; const sendNativeAction = () => false;
 const loadSnapshot = async () => {}; const render = () => {}; const state = {};
-` + page[start:end] + `
+` + js[start:end] + `
 assert.equal(mistralRecovery.markup({reason:'no_session',canRetry:true}, 'reconnect'), '');
 mistralRecovery.grantResult('cancelled'); mistralRecovery.hide();
 mistralRecovery.suspended = false;

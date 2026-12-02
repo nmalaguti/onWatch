@@ -9,8 +9,8 @@ import (
 // tooltip. It must coexist with the attention ring, and the local 30s ticker
 // must be able to turn a card stale with no new response.
 func TestMenubarStaleCardRender(t *testing.T) {
-	html := readMenubarJS(t)
-	slice := menubarSlice(t, html, "function renderStandardCard(", "function renderStateCard(")
+	js := readMenubarJS(t)
+	slice := menubarSlice(t, js, "function renderStandardCard(", "function renderStateCard(")
 
 	script := `
 const assert = require('node:assert/strict');
@@ -85,8 +85,8 @@ assert.ok(card.includes("5-Hour"));
 // The ticker decides staleness from data attributes alone, so a card turns
 // stale while the daemon is unreachable (no new snapshot, no re-render input).
 func TestMenubarStaleTicker(t *testing.T) {
-	html := readMenubarJS(t)
-	slice := menubarSlice(t, html, "function updateAgeLabels(", "function resetRefreshTimer(")
+	js := readMenubarJS(t)
+	slice := menubarSlice(t, js, "function updateAgeLabels(", "function resetRefreshTimer(")
 
 	script := `
 const assert = require('node:assert/strict');
@@ -121,8 +121,8 @@ assert.equal(
 // The ticker callback itself must flip a stale class on the status dot (via the
 // render path) once the recorded time crosses stale_after_seconds.
 func TestMenubarStaleTickerFlipsClass(t *testing.T) {
-	html := readMenubarJS(t)
-	slice := menubarSlice(t, html, "function updateAgeLabels(", "function resetRefreshTimer(")
+	js := readMenubarJS(t)
+	slice := menubarSlice(t, js, "function updateAgeLabels(", "function resetRefreshTimer(")
 
 	script := `
 const assert = require('node:assert/strict');
@@ -154,9 +154,9 @@ assert.equal(rendered, 1, "crossing the threshold must re-render once");
 // windows). Both the render path and the DOM ticker must prefer it, or a card
 // with fresh primaries turns stale locally while the server says fresh.
 func TestMenubarStaleUsesStaleCheckedAt(t *testing.T) {
-	html := readMenubarJS(t)
-	slice := menubarSlice(t, html, "function providerStaleNow(", "function renderStateCard(")
-	ticker := menubarSlice(t, html, "function providerStaleFromAttributes(", "function staleTooltipText(")
+	js := readMenubarJS(t)
+	slice := menubarSlice(t, js, "function providerStaleNow(", "function renderStateCard(")
+	ticker := menubarSlice(t, js, "function providerStaleFromAttributes(", "function staleTooltipText(")
 
 	script := `
 const assert = require('node:assert/strict');

@@ -333,13 +333,13 @@ global.Date = RealDate;
 // Anthropic promo. The node run uses the page's own slice and the real shared
 // helper, so a wiring drift fails here.
 func TestMenubarPeakChipRendering(t *testing.T) {
-	html := readMenubarJS(t)
-	slice := menubarSlice(t, html, "function peakChipHTML(", "function renderStateCard(")
+	menubarJS := readMenubarJS(t)
+	slice := menubarSlice(t, menubarJS, "function peakChipHTML(", "function renderStateCard(")
 	// The promo tag must be gone from the whole page: markup, rules and script.
 	for name, source := range map[string]string{
 		"menubar.html": readStaticFile(t, "templates/menubar.html"),
 		"menubar.css":  readStaticFile(t, "static/menubar.css"),
-		"menubar.js":   html,
+		"menubar.js":   menubarJS,
 	} {
 		if strings.Contains(source, "promo-tag") {
 			t.Fatalf("%s must not render the removed Anthropic promo tag", name)

@@ -13,10 +13,10 @@ import (
 // polling. The page must also report its effective theme to a native host so
 // the host can match its own background layers.
 func TestMenubarHeaderAgeAndThemeReport(t *testing.T) {
-	html := readMenubarJS(t)
+	js := readMenubarJS(t)
 
 	// The header must read latest_at, not generated_at.
-	if !strings.Contains(html, "state.snapshot.latest_at") {
+	if !strings.Contains(js, "state.snapshot.latest_at") {
 		t.Fatal("the popover header age must use snapshot.latest_at")
 	}
 
@@ -26,20 +26,20 @@ func TestMenubarHeaderAgeAndThemeReport(t *testing.T) {
 	}
 
 	// applyTheme reports the effective theme through sendNativeAction.
-	themeStart := strings.Index(html, "function applyTheme()")
-	themeEnd := strings.Index(html[themeStart:], "function queueResizeReport()") + themeStart
+	themeStart := strings.Index(js, "function applyTheme()")
+	themeEnd := strings.Index(js[themeStart:], "function queueResizeReport()") + themeStart
 	if themeStart < 0 || themeEnd < themeStart {
 		t.Fatal("applyTheme not found in the popover script")
 	}
-	themeSlice := html[themeStart:themeEnd]
+	themeSlice := js[themeStart:themeEnd]
 
 	// ageLabelFromTimestamp is shared with the provider labels.
-	ageStart := strings.Index(html, "function compactUpdatedLabel(")
-	ageEnd := strings.Index(html, "// quotaLabelSemantic maps")
+	ageStart := strings.Index(js, "function compactUpdatedLabel(")
+	ageEnd := strings.Index(js, "// quotaLabelSemantic maps")
 	if ageStart < 0 || ageEnd < ageStart {
 		t.Fatal("age label helpers not found in the popover script")
 	}
-	ageSlice := html[ageStart:ageEnd]
+	ageSlice := js[ageStart:ageEnd]
 
 	test := `
 const assert = require('node:assert/strict');
