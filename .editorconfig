@@ -1,9 +1,11 @@
-# Scoped to the dashboard JS so editors and Biome (formatter.useEditorconfig)
-# agree with each other. The Go files keep gofmt's tabs, which they set
-# themselves; nothing here reaches them.
+# Editors and Biome keep one style for the dashboard JS: these settings are
+# repeated in internal/web/frontend/biome.jsonc because a Biome run from that
+# folder cannot see this file, and editors read this one. The Go files keep
+# gofmt's tabs, which they set themselves; nothing here reaches them.
 #
-# legacy.js is not formatted yet (see internal/web/frontend/biome.jsonc) but it
-# already uses this style, so a new module or a split-out file starts from it.
+# legacy.js is not formatted yet (see internal/web/frontend/biome.jsonc), but its
+# style is this one - 2 spaces, LF - apart from ~10 tab-indented lines at
+# 6427-6453.
 root = true
 
 [internal/web/frontend/**.{js,mjs}]
