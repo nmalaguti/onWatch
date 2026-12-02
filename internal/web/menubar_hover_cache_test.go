@@ -2,7 +2,10 @@ package web
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -340,27 +343,24 @@ function render() {}
 // the render and snapshot-restore paths read must already be initialized.
 // Calling init() from the middle of the script (above the snapshot generation
 // counters) threw a temporal-dead-zone ReferenceError and left the popover
-// stuck on "Loading" with no provider cards.
+// stuck on "Loading" with no provider cards. The script therefore does not
+// start itself: the entry module imports it, which finishes evaluating it, and
+// only then calls init().
 func TestMenubarInitRunsAfterTopLevelBindings(t *testing.T) {
 	js := readMenubarJS(t)
-
-	initCall := strings.Index(js, "\ninit();")
-	if initCall < 0 {
-		t.Fatal("the popover script is missing the top-level init() call")
+	entry, err := os.ReadFile(filepath.Join("frontend", "menubar", "main.js"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, declaration := range []string{
-		"let snapshotGeneration = 0;",
-		"let appliedSnapshotGeneration = 0;",
-		"let appliedSnapshotTime = null;",
-		"let resizeReportDelivered = false;",
-	} {
-		declarationIndex := strings.Index(js, declaration)
-		if declarationIndex < 0 {
-			t.Fatalf("the popover script is missing %q", declaration)
-		}
-		if declarationIndex > initCall {
-			t.Fatalf("init() runs before the top-level binding %q; a render from init would throw a ReferenceError", declaration)
-		}
+
+	if regexp.MustCompile(`(?m)^init\(\);`).MatchString(js) {
+		t.Fatal("legacy.js must leave init() to the entry module; calling it here runs it before the bindings below it exist")
+	}
+	entrySource := string(entry)
+	importCall := strings.Index(entrySource, `from './legacy.js'`)
+	initCall := strings.Index(entrySource, "init();")
+	if importCall < 0 || initCall < 0 || importCall > initCall {
+		t.Fatalf("the entry module must import legacy.js and then call init(), got: %s", entrySource)
 	}
 }
 

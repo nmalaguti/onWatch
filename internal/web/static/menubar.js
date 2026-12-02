@@ -2020,5 +2020,7 @@
   function escapeHTML(value) {
     return String(value == null ? "" : value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
   }
+
+  // frontend/menubar/main.js
   init();
 })();
