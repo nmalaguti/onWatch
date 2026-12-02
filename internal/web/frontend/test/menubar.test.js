@@ -12,9 +12,9 @@ vi.stubGlobal('fetch', requested);
 vi.useFakeTimers();
 
 const page = await mountMenubar({ data: { version: '2.0.0-test', bootstrap: { default_view: 'minimal' } } });
-// Read here, at import: an afterEach puts real timers back, and a timer the
-// import had started would be gone from the count by then.
-const timersAtImport = vi.getTimerCount();
+// Read here, at import: an afterEach puts real timers back and restores the
+// mocks, which would hide a timer or a fetch the import had started.
+const started = { fetches: requested.mock.calls.length, timers: vi.getTimerCount() };
 
 afterEach(resetMenubar);
 
@@ -31,6 +31,6 @@ it('hands the page the server data block it was given', () => {
 });
 
 it('starts nothing when the script is imported', () => {
-  expect(requested).not.toHaveBeenCalled();
-  expect(timersAtImport).toBe(0);
+  expect(started.fetches).toBe(0);
+  expect(started.timers).toBe(0);
 });
