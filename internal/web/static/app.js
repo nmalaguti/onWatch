@@ -202,15 +202,27 @@
   Object.assign(globalThis, {
     State,
     accountOverviewCardHTML,
+    alibabaCanRenderPayload,
+    alibabaEffectiveQuotas,
+    alibabaQuotaSetsMatch,
+    alibabaShowReadError,
+    anthropicQuotaLabel,
     chartStaleMark,
     fetchCodexUsage,
     fetchHistory,
+    isChartSeriesKey,
     markHistoryFailureStale,
+    processDataWithGaps,
+    renderAlibabaQuotaCards,
     renderAllProvidersView,
+    renderBalanceCards,
     renderCodexAccountSections,
     renderCodexQuotaCards,
+    renderCommandCodeQuotaCards,
     renderCyclesTable,
+    renderOpenCodeQuotaCards,
     renderOverviewTable,
+    setupZenmuxUsage,
     windowQuotaSampleHTML
   });
   function loadHiddenQuotas() {
