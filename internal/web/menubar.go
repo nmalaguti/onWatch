@@ -1,11 +1,11 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/onllm-dev/onwatch/v2/internal/api"
-	"html"
 	"net"
 	"net/http"
 	"os"
@@ -1200,29 +1200,44 @@ func (h *Handler) menubarSettings() (*menubar.Settings, error) {
 	return settings.Normalize(), nil
 }
 
+// menubarPageData fills templates/menubar.html.
+type menubarPageData struct {
+	BasePath string
+	Version  string
+	Data     menubarServerData
+}
+
+// menubarServerData is the page's data block, which the script reads with
+// JSON.parse. html/template encodes it as a JS value, so a settings string
+// carrying "</script>" cannot close the block.
+type menubarServerData struct {
+	Bootstrap *menubar.Settings `json:"bootstrap"`
+	BasePath  string            `json:"base_path"`
+	Version   string            `json:"version"`
+}
+
 func (h *Handler) renderMenubarHTML(view menubar.ViewType, settings *menubar.Settings) (string, error) {
 	normalized := settings.Normalize()
 	normalized.DefaultView = view
-	bootstrap, err := json.Marshal(normalized)
-	if err != nil {
-		return "", err
-	}
-	page, err := staticFS.ReadFile("static/menubar.html")
-	if err != nil {
-		return "", err
-	}
-	content := strings.Replace(string(page), "__ONWATCH_MENUBAR_BOOTSTRAP__", string(bootstrap), 1)
-	content = strings.ReplaceAll(content, "__ONWATCH_MISTRAL_ASSET_VERSION__", mistralRecoveryAssetVersion)
-	content = strings.ReplaceAll(content, "__ONWATCH_PEAK_ASSET_VERSION__", peakHoursAssetVersion)
-	basePath := h.getBasePath()
-	baseJSON, _ := json.Marshal(basePath)
-	content = strings.ReplaceAll(content, "__ONWATCH_BASE_PATH_JSON__", string(baseJSON))
-	content = strings.ReplaceAll(content, "__ONWATCH_BASE_PATH__", html.EscapeString(basePath))
 	version := strings.TrimSpace(h.version)
 	if version == "" {
 		version = "dev"
 	}
-	return strings.ReplaceAll(content, "__ONWATCH_MENUBAR_VERSION__", version), nil
+	basePath := h.getBasePath()
+	data := menubarPageData{
+		BasePath: basePath,
+		Version:  version,
+		Data: menubarServerData{
+			Bootstrap: normalized,
+			BasePath:  basePath,
+			Version:   version,
+		},
+	}
+	var page bytes.Buffer
+	if err := h.menubarTmpl.ExecuteTemplate(&page, "menubar.html", data); err != nil {
+		return "", err
+	}
+	return page.String(), nil
 }
 
 func (h *Handler) buildMenubarProviderOptions(settings *menubar.Settings, providers []menubar.ProviderCard) []menubarProviderOption {

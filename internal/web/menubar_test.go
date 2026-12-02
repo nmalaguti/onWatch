@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -760,6 +761,57 @@ func TestMenubarPageRendersLoopbackBootstrap(t *testing.T) {
 		if strings.Contains(slice, `window.location.href = "/"`) {
 			t.Fatalf("closeMenubar must not redirect to dashboard root, got: %s", slice)
 		}
+	}
+}
+
+// The page's server data is a JSON script block, so a settings string that
+// looks like markup must not close it or open an HTML comment: html/template
+// encodes the value as a JS literal, and the block must still parse back to the
+// same settings.
+func TestMenubarPageDataBlockCannotBreakOut(t *testing.T) {
+	h, s := newMenubarTestHandler(t)
+	defer s.Close()
+
+	settings := menubar.DefaultSettings()
+	settings.VisibleProviders = []string{`</script><script>alert(1)</script>`}
+	settings.ProvidersOrder = []string{"<!--", "</script>"}
+	page, err := h.renderMenubarHTML(menubar.ViewStandard, settings)
+	if err != nil {
+		t.Fatalf("renderMenubarHTML returned error: %v", err)
+	}
+
+	// The page opens four script tags of its own (two helpers, the data block,
+	// the bundle). A value that closed one would add a fifth.
+	if got := strings.Count(page, "</script>"); got != 4 {
+		t.Fatalf("expected the page's own 4 script tags, got %d: a settings value closed one", got)
+	}
+	if strings.Contains(page, "<!--") {
+		t.Fatal("a settings value must not open an HTML comment in the page")
+	}
+
+	const open = `<script type="application/json" id="onwatch-menubar-data">`
+	start := strings.Index(page, open)
+	if start < 0 {
+		t.Fatalf("data block not found in the page")
+	}
+	block := page[start+len(open):]
+	block = block[:strings.Index(block, "</script>")]
+	var data menubarServerData
+	if err := json.Unmarshal([]byte(block), &data); err != nil {
+		t.Fatalf("data block is not JSON: %v", err)
+	}
+	want := settings.Normalize()
+	want.DefaultView = menubar.ViewStandard
+	got := data.Bootstrap
+	if !slices.Equal(got.VisibleProviders, want.VisibleProviders) || !slices.Equal(got.ProvidersOrder, want.ProvidersOrder) {
+		t.Fatalf("the settings strings did not round-trip: got %#v want %#v", got, want)
+	}
+	if got.Enabled != want.Enabled || got.DefaultView != want.DefaultView || got.RefreshSeconds != want.RefreshSeconds ||
+		got.WarningPercent != want.WarningPercent || got.CriticalPercent != want.CriticalPercent || got.Theme != want.Theme {
+		t.Fatalf("the settings did not round-trip: got %#v want %#v", got, want)
+	}
+	if data.BasePath != "" || data.Version != "test-version" {
+		t.Fatalf("expected the page's base path and version, got %q and %q", data.BasePath, data.Version)
 	}
 }
 

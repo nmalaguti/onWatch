@@ -171,7 +171,7 @@ global.Date = RealDate;
 func TestPeakHoursSharedChipWiring(t *testing.T) {
 	appJS := readStaticFile(t, "static/app.js")
 	menubarJS := readStaticFile(t, "static/menubar.js")
-	menubarHTML := readStaticFile(t, "static/menubar.html")
+	menubarHTML := readStaticFile(t, "templates/menubar.html")
 	layout := readStaticFile(t, "templates/layout.html")
 
 	for name, source := range map[string]string{"app.js": appJS, "menubar.js": menubarJS} {

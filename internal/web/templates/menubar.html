@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>onWatch Menubar</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="__ONWATCH_BASE_PATH__/static/mistral-recovery.css?v=__ONWATCH_MISTRAL_ASSET_VERSION__">
-    <link rel="stylesheet" href="__ONWATCH_BASE_PATH__/static/menubar.css?v=__ONWATCH_MENUBAR_VERSION__">
+    <link rel="stylesheet" href="{{.BasePath}}/static/mistral-recovery.css?v={{mistralRecoveryVersion}}">
+    <link rel="stylesheet" href="{{.BasePath}}/static/menubar.css?v={{.Version}}">
 </head>
 <body>
     <main class="menubar-shell menubar-view-standard" id="menubar-shell">
@@ -57,9 +57,9 @@
         </section>
     </main>
 
-    <script src="__ONWATCH_BASE_PATH__/static/mistral-recovery.js?v=__ONWATCH_MISTRAL_ASSET_VERSION__"></script>
-    <script src="__ONWATCH_BASE_PATH__/static/peak-hours.js?v=__ONWATCH_PEAK_ASSET_VERSION__"></script>
-    <script type="application/json" id="onwatch-menubar-data">{"bootstrap": __ONWATCH_MENUBAR_BOOTSTRAP__, "base_path": __ONWATCH_BASE_PATH_JSON__, "version": "__ONWATCH_MENUBAR_VERSION__"}</script>
-    <script src="__ONWATCH_BASE_PATH__/static/menubar.js?v=__ONWATCH_MENUBAR_VERSION__"></script>
+    <script src="{{.BasePath}}/static/mistral-recovery.js?v={{mistralRecoveryVersion}}"></script>
+    <script src="{{.BasePath}}/static/peak-hours.js?v={{peakHoursVersion}}"></script>
+    <script type="application/json" id="onwatch-menubar-data">{{.Data}}</script>
+    <script src="{{.BasePath}}/static/menubar.js?v={{.Version}}"></script>
 </body>
 </html>
