@@ -13,11 +13,7 @@ import (
 // report. The debounce only applies once a report has actually been delivered,
 // and visibilitychange/focus re-arm it.
 func TestMenubarResizeReportRetriesUntilDelivered(t *testing.T) {
-	page, err := staticFS.ReadFile("static/menubar.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	html := string(page)
+	html := readMenubarJS(t)
 
 	// The re-arm wiring must be present, or a host that missed the first report
 	// stays stale forever.
@@ -27,7 +23,7 @@ func TestMenubarResizeReportRetriesUntilDelivered(t *testing.T) {
 		`resizeReportDelivered = false`,
 	} {
 		if !strings.Contains(html, needle) {
-			t.Fatalf("menubar.html missing resize re-arm wiring %q", needle)
+			t.Fatalf("the popover script is missing resize re-arm wiring %q", needle)
 		}
 	}
 
@@ -39,14 +35,14 @@ func TestMenubarResizeReportRetriesUntilDelivered(t *testing.T) {
 	start := strings.Index(html, "let resizeReportDelivered = false;")
 	end := strings.Index(html, "function ensureMultiProviderSelection()")
 	if start < 0 || end < start {
-		t.Fatal("resize report logic not found in menubar.html")
+		t.Fatal("resize report logic not found in the popover script")
 	}
 	slice := html[start:end]
 	// The report goes through the shared native bridge helper.
 	helperStart := strings.Index(html, "function nativeHandler(name)")
 	helperEnd := strings.Index(html, "function sendNativeAction(action)")
 	if helperStart < 0 || helperEnd < helperStart {
-		t.Fatal("native bridge helper not found in menubar.html")
+		t.Fatal("native bridge helper not found in the popover script")
 	}
 	slice = html[helperStart:helperEnd] + slice
 

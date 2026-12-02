@@ -84,7 +84,7 @@ make lint                 # go fmt + go vet
 make coverage             # HTML coverage report
 ```
 
-The dashboard JS is not covered by `make lint`: it is linted and formatted with Biome, `cd internal/web/frontend && npm run lint` / `npm run format`, which CI and `./app.sh --test` also run.
+The dashboard JS is not covered by `make lint`: it is linted and formatted with Biome, `cd internal/web/frontend && npm run lint` / `npm run format`, which CI and `./app.sh --test` also run. `static/app.js` and `static/menubar.js` are generated from `internal/web/frontend/` by `./app.sh --generate` and committed, never edited by hand; `internal/web/frontend/menubar/main.js` is excluded from formatting and linting like `legacy.js`.
 
 ---
 

@@ -35,7 +35,8 @@ ${CYAN}FLAGS:${NC}
     --build,   -b                  Build production binary (macOS includes menubar support)
     --test,    -t                  Run all tests: Go with race detection and coverage, then the dashboard JS tests
     --smoke,   -s                  Quick validation: vet + build check + short tests
-    --generate, -g                 Rebuild internal/web/static/app.js from internal/web/frontend/
+    --generate, -g                 Rebuild internal/web/static/app.js and static/menubar.js
+                                   from internal/web/frontend/
                                    (--build, --run, --smoke and --release do this too)
     --run,     -r                  Build and run in debug mode (foreground)
     --release                      Run tests, then build release binaries
@@ -51,7 +52,7 @@ ${CYAN}EXAMPLES:${NC}
     ./app.sh --build               # Build production binary
     ./app.sh --test                # Run full test suite
     ./app.sh --smoke               # Quick pre-commit check
-    ./app.sh --generate            # Rebuild the dashboard JS bundle after editing frontend/
+    ./app.sh --generate            # Rebuild the JS bundles after editing frontend/
     ./app.sh --clean --build --run  # Clean, rebuild, and run
     ./app.sh --deps --build --test  # Install deps, build, test
     ./app.sh --release              # Full release build (5 platforms)
@@ -190,10 +191,10 @@ do_clean() {
     success "Clean complete."
 }
 
-# static/app.js is generated from internal/web/frontend/ by esbuild (a Go tool
-# dependency) and committed, so a plain `go build` works too.
+# static/app.js and static/menubar.js are generated from internal/web/frontend/
+# by esbuild (a Go tool dependency) and committed, so a plain `go build` works too.
 do_generate() {
-    info "Bundling dashboard JS (go generate ./internal/web)..."
+    info "Bundling JS (go generate ./internal/web)..."
     (cd "$SCRIPT_DIR" && go generate ./internal/web)
 }
 

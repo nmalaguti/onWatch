@@ -170,10 +170,11 @@ global.Date = RealDate;
 // and ticker instead of the removed Anthropic promo code.
 func TestPeakHoursSharedChipWiring(t *testing.T) {
 	appJS := readStaticFile(t, "static/app.js")
+	menubarJS := readStaticFile(t, "static/menubar.js")
 	menubarHTML := readStaticFile(t, "static/menubar.html")
 	layout := readStaticFile(t, "templates/layout.html")
 
-	for name, source := range map[string]string{"app.js": appJS, "menubar.html": menubarHTML} {
+	for name, source := range map[string]string{"app.js": appJS, "menubar.js": menubarJS} {
 		if strings.Contains(source, "promo-tag") || strings.Contains(source, "isAnthropicPeakHours") || strings.Contains(source, "activeAnthropicPromo") {
 			t.Errorf("%s still contains the removed Anthropic promo code", name)
 		}
@@ -322,10 +323,10 @@ global.Date = RealDate;
 // Anthropic promo. The node run uses the page's own slice and the real shared
 // helper, so a wiring drift fails here.
 func TestMenubarPeakChipRendering(t *testing.T) {
-	html := readMenubarHTML(t)
+	html := readMenubarJS(t)
 	slice := menubarSlice(t, html, "function peakChipHTML(", "function renderStateCard(")
 	if strings.Contains(html, "promo-tag") {
-		t.Fatal("menubar.html must not render the removed Anthropic promo tag")
+		t.Fatal("the popover script must not render the removed Anthropic promo tag")
 	}
 
 	node, err := exec.LookPath("node")

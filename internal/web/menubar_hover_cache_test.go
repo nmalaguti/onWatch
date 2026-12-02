@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-// readMenubarHTML loads the popover page and fails the test when it is missing.
+// readMenubarHTML loads the popover page itself: its markup and the tags that
+// load the stylesheet and the script.
 func readMenubarHTML(t *testing.T) string {
 	t.Helper()
 	page, err := staticFS.ReadFile("static/menubar.html")
@@ -29,18 +30,29 @@ func readMenubarCSS(t *testing.T) string {
 	return string(css)
 }
 
-// menubarSlice returns the HTML between two anchors, failing when either is
+// readMenubarJS loads the popover script's source, which is where the card
+// markup and the fetch and cache logic live now that the page links it.
+func readMenubarJS(t *testing.T) string {
+	t.Helper()
+	src, err := menubarSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(src)
+}
+
+// menubarSlice returns the text between two anchors, failing when either is
 // missing. The node-driven tests run the page's own JS, so the anchors must
 // stay stable.
 func menubarSlice(t *testing.T, html, start, end string) string {
 	t.Helper()
 	startIndex := strings.Index(html, start)
 	if startIndex < 0 {
-		t.Fatalf("menubar.html is missing %q", start)
+		t.Fatalf("the menubar page is missing %q", start)
 	}
 	endIndex := strings.Index(html[startIndex:], end)
 	if endIndex < 0 {
-		t.Fatalf("menubar.html is missing %q after %q", end, start)
+		t.Fatalf("the menubar page is missing %q after %q", end, start)
 	}
 	return html[startIndex : startIndex+endIndex]
 }
@@ -67,7 +79,7 @@ func runMenubarNode(t *testing.T, script string) {
 // attention state. The age label alone shows staleness, so a stale card gets
 // no tag and no attention state.
 func TestMenubarProviderAttentionDotAndTooltip(t *testing.T) {
-	html := readMenubarHTML(t)
+	js := readMenubarJS(t)
 
 	// The inline tags are gone from the source, including the stale one.
 	for _, banned := range []string{
@@ -76,12 +88,12 @@ func TestMenubarProviderAttentionDotAndTooltip(t *testing.T) {
 		`quota-source-tag">Re-auth required`,
 		`quota-source-tag">Browser access required`,
 	} {
-		if strings.Contains(html, banned) {
-			t.Fatalf("menubar.html still renders the inline tag %q", banned)
+		if strings.Contains(js, banned) {
+			t.Fatalf("the popover script still renders the inline tag %q", banned)
 		}
 	}
 
-	slice := menubarSlice(t, html, "function renderStandardCard(", "function renderStateCard(")
+	slice := menubarSlice(t, js, "function renderStandardCard(", "function renderStateCard(")
 
 	script := `
 const assert = require('node:assert/strict');
@@ -208,13 +220,13 @@ func TestMenubarAttentionDotThemeCoverage(t *testing.T) {
 // successful fetch, read on load for an instant first paint, and cleared when
 // corrupt or written by a different version.
 func TestMenubarSnapshotCacheRoundTrip(t *testing.T) {
-	html := readMenubarHTML(t)
+	js := readMenubarJS(t)
 
-	if !strings.Contains(html, "SNAPSHOT_CACHE_KEY") || !strings.Contains(html, "SNAPSHOT_CACHE_VERSION") {
-		t.Fatal("menubar.html must define a versioned snapshot cache key")
+	if !strings.Contains(js, "SNAPSHOT_CACHE_KEY") || !strings.Contains(js, "SNAPSHOT_CACHE_VERSION") {
+		t.Fatal("the popover script must define a versioned snapshot cache key")
 	}
 
-	slice := menubarSlice(t, html, "function isRenderableProviderCard(", "function resolveThemeMode(")
+	slice := menubarSlice(t, js, "function isRenderableProviderCard(", "function resolveThemeMode(")
 
 	script := `
 const assert = require('node:assert/strict');
@@ -281,18 +293,18 @@ assert.equal(backing.get(SNAPSHOT_CACHE_KEY), before);
 // A successful fetch replaces the cache; a failed one leaves the last good
 // snapshot in place so the next load still paints instantly.
 func TestMenubarSnapshotCacheSavedOnlyOnSuccess(t *testing.T) {
-	html := readMenubarHTML(t)
+	js := readMenubarJS(t)
 
 	// init restores the cache before the first fetch.
-	initStart := strings.Index(html, "async function init()")
+	initStart := strings.Index(js, "async function init()")
 	if initStart < 0 {
-		t.Fatal("menubar.html is missing init()")
+		t.Fatal("the popover script is missing init()")
 	}
-	initEnd := strings.Index(html[initStart:], "async function loadPreferences(")
+	initEnd := strings.Index(js[initStart:], "async function loadPreferences(")
 	if initEnd < 0 {
-		t.Fatal("menubar.html is missing loadPreferences()")
+		t.Fatal("the popover script is missing loadPreferences()")
 	}
-	initBody := html[initStart : initStart+initEnd]
+	initBody := js[initStart : initStart+initEnd]
 	// The guarded starter clears an entry whose first render throws, so init
 	// always reaches the fetch. It calls restoreCachedSnapshot internally.
 	if !strings.Contains(initBody, "restoreCachedSnapshotSafely()") {
@@ -302,7 +314,7 @@ func TestMenubarSnapshotCacheSavedOnlyOnSuccess(t *testing.T) {
 		t.Fatal("init must restore the cached snapshot before loadSnapshot()")
 	}
 
-	slice := menubarSlice(t, html, "let snapshotGeneration = 0;", "async function refreshData(")
+	slice := menubarSlice(t, js, "let snapshotGeneration = 0;", "async function refreshData(")
 
 	script := `
 const assert = require('node:assert/strict');
@@ -341,11 +353,11 @@ function render() {}
 // counters) threw a temporal-dead-zone ReferenceError and left the popover
 // stuck on "Loading" with no provider cards.
 func TestMenubarInitRunsAfterTopLevelBindings(t *testing.T) {
-	html := readMenubarHTML(t)
+	js := readMenubarJS(t)
 
-	initCall := strings.Index(html, "\n            init();")
+	initCall := strings.Index(js, "\n            init();")
 	if initCall < 0 {
-		t.Fatal("menubar.html is missing the top-level init() call")
+		t.Fatal("the popover script is missing the top-level init() call")
 	}
 	for _, declaration := range []string{
 		"let snapshotGeneration = 0;",
@@ -353,9 +365,9 @@ func TestMenubarInitRunsAfterTopLevelBindings(t *testing.T) {
 		"let appliedSnapshotTime = null;",
 		"let resizeReportDelivered = false;",
 	} {
-		declarationIndex := strings.Index(html, declaration)
+		declarationIndex := strings.Index(js, declaration)
 		if declarationIndex < 0 {
-			t.Fatalf("menubar.html is missing %q", declaration)
+			t.Fatalf("the popover script is missing %q", declaration)
 		}
 		if declarationIndex > initCall {
 			t.Fatalf("init() runs before the top-level binding %q; a render from init would throw a ReferenceError", declaration)
@@ -368,17 +380,17 @@ func TestMenubarInitRunsAfterTopLevelBindings(t *testing.T) {
 // which aborts after MENUBAR_FETCH_TIMEOUT_MS; loadSnapshot's finally then
 // clears the in-flight flag so the next show/focus refresh is not swallowed.
 func TestMenubarFetchesTimeOut(t *testing.T) {
-	html := readMenubarHTML(t)
+	js := readMenubarJS(t)
 
-	if strings.Count(html, "menubarFetch(API_BASE") != 2 {
+	if strings.Count(js, "menubarFetch(API_BASE") != 2 {
 		t.Fatalf("both the preferences and the summary fetch must go through menubarFetch")
 	}
-	if !strings.Contains(html, "const MENUBAR_FETCH_TIMEOUT_MS = 20000;") {
-		t.Fatal("menubar.html must bound every fetch with a 20s deadline")
+	if !strings.Contains(js, "const MENUBAR_FETCH_TIMEOUT_MS = 20000;") {
+		t.Fatal("the popover script must bound every fetch with a 20s deadline")
 	}
 
-	fetchSlice := menubarSlice(t, html, "const MENUBAR_FETCH_TIMEOUT_MS", "async function loadSnapshot(signal)")
-	loadSlice := menubarSlice(t, html, "let pendingFreshSnapshot = false;", "function nativeHandler(")
+	fetchSlice := menubarSlice(t, js, "const MENUBAR_FETCH_TIMEOUT_MS", "async function loadSnapshot(signal)")
+	loadSlice := menubarSlice(t, js, "let pendingFreshSnapshot = false;", "function nativeHandler(")
 
 	script := `
 const assert = require('node:assert/strict');

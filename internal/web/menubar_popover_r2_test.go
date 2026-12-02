@@ -11,7 +11,7 @@ import (
 // reader must validate the nested card/quota shapes the renderer needs and
 // clear any entry that fails.
 func TestMenubarCorruptCacheValidation(t *testing.T) {
-	html := readMenubarHTML(t)
+	html := readMenubarJS(t)
 
 	slice := menubarSlice(t, html, "function isRenderableProviderCard(", "function resolveThemeMode(")
 
@@ -64,7 +64,7 @@ assert.equal(full.providers[0].quotas[0].percent, 40);
 // the cached first paint is guarded, so a render exception clears the entry,
 // resets to the empty state and lets initialization fetch normally.
 func TestMenubarCorruptCacheRecovery(t *testing.T) {
-	html := readMenubarHTML(t)
+	html := readMenubarJS(t)
 
 	initSlice := menubarSlice(t, html, "async function init()", "async function loadPreferences(")
 	cacheSlice := menubarSlice(t, html, "function isRenderableProviderCard(", "function resolveThemeMode(")
@@ -141,7 +141,7 @@ async function loadSnapshot() { fetches += 1; }
 // Manual, periodic, native-show and recovery refreshes overlap. A response
 // that completes out of order must not replace newer live or persisted state.
 func TestMenubarSnapshotResponseOrdering(t *testing.T) {
-	html := readMenubarHTML(t)
+	html := readMenubarJS(t)
 
 	slice := menubarSlice(t, html, "let snapshotGeneration = 0;", "async function refreshData(")
 
@@ -225,7 +225,7 @@ const respond = (index, snapshot) => pending[index]({ ok: true, json: async () =
 // account at 100% still reads red, with attention carried by a ring. A card
 // that is merely healthy but stale gets no attention treatment at all.
 func TestMenubarAttentionDotPreservesSeverity(t *testing.T) {
-	html := readMenubarHTML(t)
+	html := readMenubarJS(t)
 	css := readMenubarCSS(t)
 
 	// Structurally, the attention rule must not set a background; severity

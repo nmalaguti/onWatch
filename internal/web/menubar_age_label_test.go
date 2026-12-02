@@ -13,16 +13,12 @@ import (
 // client cannot reach the daemon and when the daemon is up but that provider
 // is not syncing. It must not jump in steps on its scale.
 func TestMenubarProviderAgeLabelCountsFromTimestamp(t *testing.T) {
-	page, err := staticFS.ReadFile("static/menubar.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	html := string(page)
+	html := readMenubarJS(t)
 
 	start := strings.Index(html, "function compactUpdatedLabel(")
 	end := strings.Index(html, "// quotaLabelSemantic maps")
 	if start < 0 || end < start {
-		t.Fatal("age label helpers not found in menubar.html")
+		t.Fatal("age label helpers not found in the popover script")
 	}
 	slice := html[start:end]
 

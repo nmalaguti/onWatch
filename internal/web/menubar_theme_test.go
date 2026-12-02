@@ -13,15 +13,11 @@ import (
 // polling. The page must also report its effective theme to a native host so
 // the host can match its own background layers.
 func TestMenubarHeaderAgeAndThemeReport(t *testing.T) {
-	page, err := staticFS.ReadFile("static/menubar.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	html := string(page)
+	html := readMenubarJS(t)
 
 	// The header must read latest_at, not generated_at.
 	if !strings.Contains(html, "state.snapshot.latest_at") {
-		t.Fatal("menubar.html header age must use snapshot.latest_at")
+		t.Fatal("the popover header age must use snapshot.latest_at")
 	}
 
 	node, err := exec.LookPath("node")
@@ -33,7 +29,7 @@ func TestMenubarHeaderAgeAndThemeReport(t *testing.T) {
 	themeStart := strings.Index(html, "function applyTheme()")
 	themeEnd := strings.Index(html[themeStart:], "function queueResizeReport()") + themeStart
 	if themeStart < 0 || themeEnd < themeStart {
-		t.Fatal("applyTheme not found in menubar.html")
+		t.Fatal("applyTheme not found in the popover script")
 	}
 	themeSlice := html[themeStart:themeEnd]
 
@@ -41,7 +37,7 @@ func TestMenubarHeaderAgeAndThemeReport(t *testing.T) {
 	ageStart := strings.Index(html, "function compactUpdatedLabel(")
 	ageEnd := strings.Index(html, "// quotaLabelSemantic maps")
 	if ageStart < 0 || ageEnd < ageStart {
-		t.Fatal("age label helpers not found in menubar.html")
+		t.Fatal("age label helpers not found in the popover script")
 	}
 	ageSlice := html[ageStart:ageEnd]
 

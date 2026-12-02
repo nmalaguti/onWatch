@@ -727,28 +727,33 @@ func TestMenubarPageRendersLoopbackBootstrap(t *testing.T) {
 	if !strings.Contains(body, `id="settings-panel"`) {
 		t.Fatalf("expected compact menubar shell, got body: %s", body)
 	}
-	if !strings.Contains(body, `function sendNativeAction(action)`) {
-		t.Fatalf("expected native action bridge helper, got body: %s", body)
+	// The page hands the browser the bundle and the server data it reads.
+	if !strings.Contains(body, `/static/menubar.js?v=`) {
+		t.Fatalf("expected the page to load the popover bundle, got body: %s", body)
 	}
-	if !strings.Contains(body, `if (sendNativeAction("close"))`) {
-		t.Fatalf("expected native close action bridge usage, got body: %s", body)
+	js := readMenubarJS(t)
+	if !strings.Contains(js, `function sendNativeAction(action)`) {
+		t.Fatalf("expected native action bridge helper, got: %s", js)
 	}
-	if !strings.Contains(body, `if (sendNativeAction("open_dashboard"))`) {
-		t.Fatalf("expected native dashboard action bridge usage, got body: %s", body)
+	if !strings.Contains(js, `if (sendNativeAction("close"))`) {
+		t.Fatalf("expected native close action bridge usage, got: %s", js)
+	}
+	if !strings.Contains(js, `if (sendNativeAction("open_dashboard"))`) {
+		t.Fatalf("expected native dashboard action bridge usage, got: %s", js)
 	}
 	// The Windows (WebView2) host has one string channel; messages carry their
 	// channel name so internal/menubar/popover_bridge.go can route them.
-	if !strings.Contains(body, `webview2.postMessage(JSON.stringify({ channel: name, body }))`) {
-		t.Fatalf("expected WebView2 bridge wrapping messages with their channel, got body: %s", body)
+	if !strings.Contains(js, `webview2.postMessage(JSON.stringify({ channel: name, body }))`) {
+		t.Fatalf("expected WebView2 bridge wrapping messages with their channel, got: %s", js)
 	}
-	if !strings.Contains(body, `const resizeHandler = nativeHandler("onwatchResize");`) {
-		t.Fatalf("expected resize reports to use the shared native bridge, got body: %s", body)
+	if !strings.Contains(js, `const resizeHandler = nativeHandler("onwatchResize");`) {
+		t.Fatalf("expected resize reports to use the shared native bridge, got: %s", js)
 	}
 	// Regression: close must not navigate to "/" (loads dashboard/login in tray WebView).
-	if strings.Contains(body, `function closeMenubar()`) {
+	if strings.Contains(js, `function closeMenubar()`) {
 		// Extract a coarse slice of closeMenubar for the dangerous redirect.
-		idx := strings.Index(body, "function closeMenubar()")
-		slice := body[idx:]
+		idx := strings.Index(js, "function closeMenubar()")
+		slice := js[idx:]
 		if end := strings.Index(slice, "\n            async function "); end > 0 {
 			slice = slice[:end]
 		}
