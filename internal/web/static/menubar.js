@@ -4,12 +4,20 @@
 (() => {
   // frontend/menubar/main.js
   var MENUBAR_DATA = (() => {
-    try {
-      const block = document.getElementById("onwatch-menubar-data");
-      return block ? JSON.parse(block.textContent) || {} : {};
-    } catch (error) {
+    const block = document.getElementById("onwatch-menubar-data");
+    if (!block) {
       return {};
     }
+    try {
+      const data = JSON.parse(block.textContent);
+      if (data && typeof data === "object") {
+        return data;
+      }
+      console.error("menubar: the server data block is not an object; using defaults");
+    } catch (error) {
+      console.error("menubar: cannot parse the server data block; using defaults", error);
+    }
+    return {};
   })();
   window.__ONWATCH_MENUBAR__ = MENUBAR_DATA.bootstrap || {};
   (() => {

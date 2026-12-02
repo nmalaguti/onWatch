@@ -1,14 +1,22 @@
         // The settings, base path and version arrive in a JSON block the page
-        // fills, so the script carries no server values of its own.
+        // fills, so the script carries no server values of its own. A page
+        // without the block keeps the defaults silently; a block that is broken
+        // is reported, because that is a server bug, not a host without it.
         const MENUBAR_DATA = (() => {
-            try {
-                const block = document.getElementById("onwatch-menubar-data");
-                return block ? JSON.parse(block.textContent) || {} : {};
-            } catch (error) {
-                // A missing or broken block leaves the defaults in place, as the
-                // page's empty settings object always did.
+            const block = document.getElementById("onwatch-menubar-data");
+            if (!block) {
                 return {};
             }
+            try {
+                const data = JSON.parse(block.textContent);
+                if (data && typeof data === "object") {
+                    return data;
+                }
+                console.error("menubar: the server data block is not an object; using defaults");
+            } catch (error) {
+                console.error("menubar: cannot parse the server data block; using defaults", error);
+            }
+            return {};
         })();
         window.__ONWATCH_MENUBAR__ = MENUBAR_DATA.bootstrap || {};
 
