@@ -777,6 +777,23 @@ func renderMenubarPage(t *testing.T, basePath string, settings *menubar.Settings
 	return page
 }
 
+// menubarDataBlock parses the page's server data block.
+func menubarDataBlock(t *testing.T, page string) menubarServerData {
+	t.Helper()
+	const open = `<script type="application/json" id="onwatch-menubar-data">`
+	start := strings.Index(page, open)
+	if start < 0 {
+		t.Fatal("data block not found in the page")
+	}
+	block := page[start+len(open):]
+	block = block[:strings.Index(block, "</script>")]
+	var data menubarServerData
+	if err := json.Unmarshal([]byte(block), &data); err != nil {
+		t.Fatalf("data block is not JSON: %v", err)
+	}
+	return data
+}
+
 // The page's server data is a JSON script block, so a settings string that
 // looks like markup must not close it or open an HTML comment: html/template
 // encodes the value as a JS literal, and the block must still parse back to the
@@ -802,17 +819,7 @@ func TestMenubarPageDataBlockCannotBreakOut(t *testing.T) {
 		t.Fatal("a settings value must not open an HTML comment in the page")
 	}
 
-	const open = `<script type="application/json" id="onwatch-menubar-data">`
-	start := strings.Index(page, open)
-	if start < 0 {
-		t.Fatalf("data block not found in the page")
-	}
-	block := page[start+len(open):]
-	block = block[:strings.Index(block, "</script>")]
-	var data menubarServerData
-	if err := json.Unmarshal([]byte(block), &data); err != nil {
-		t.Fatalf("data block is not JSON: %v", err)
-	}
+	data := menubarDataBlock(t, page)
 	want := settings.Normalize()
 	want.DefaultView = menubar.ViewStandard
 	got := data.Bootstrap
@@ -825,6 +832,33 @@ func TestMenubarPageDataBlockCannotBreakOut(t *testing.T) {
 	}
 	if data.BasePath != "" || data.Version != "test-version" {
 		t.Fatalf("expected the page's base path and version, got %q and %q", data.BasePath, data.Version)
+	}
+}
+
+// Everything the page loads and the data it carries must follow the base path:
+// behind a reverse proxy on /onwatch, a URL or a base_path without the prefix
+// fetches the stylesheet, the script and the summary from the wrong place.
+func TestMenubarPageUsesBasePathEverywhere(t *testing.T) {
+	page := renderMenubarPage(t, "/onwatch", menubar.DefaultSettings())
+
+	for _, want := range []string{
+		`href="/onwatch/static/menubar.css?v=`,
+		`src="/onwatch/static/menubar.js?v=`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the page does not link %q", want)
+		}
+	}
+	for _, unwanted := range []string{
+		`href="/static/menubar.css`,
+		`src="/static/menubar.js`,
+	} {
+		if strings.Contains(page, unwanted) {
+			t.Fatalf("the page links %q, outside the base path", unwanted)
+		}
+	}
+	if got := menubarDataBlock(t, page).BasePath; got != "/onwatch" {
+		t.Fatalf("data block base_path = %q, want /onwatch", got)
 	}
 }
 
