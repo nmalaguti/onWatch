@@ -1,3 +1,4 @@
+// Guards that a Date is formatted with the dashboard's timezone, never the browser's own.
 // A bare Date#toLocaleTimeString() formats in the browser's own timezone, so it
 // ignores the dashboard's timezone setting (see formatDateTime and friends in
 // legacy.js). Biome has no built-in rule for this call, so it lives here.

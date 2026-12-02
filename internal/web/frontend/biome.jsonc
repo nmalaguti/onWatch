@@ -42,7 +42,7 @@
     }
   },
 
-  "plugins": ["./plugins/no-bare-to-locale-time-string.grit"],
+  "plugins": ["./plugins/no-bare-to-locale-time-string.grit", "./plugins/init-timezone-badge-async.grit"],
 
   "overrides": [
     {
