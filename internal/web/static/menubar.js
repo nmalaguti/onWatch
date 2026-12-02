@@ -779,110 +779,110 @@
       const selectedCount = draft.status_display.selected_quotas.length;
       settingsBody.__onwatchHTML = null;
       settingsBody.innerHTML = `
-                    <section class="settings-section">
-                        <h2>Appearance</h2>
-                        <div class="settings-card">
-                            <label class="settings-row">
-                                <span>Density</span>
-                                <select name="view-mode" aria-label="Menubar density">
-                                    <option value="minimal" ${draft.default_view === "minimal" ? "selected" : ""}>Minimal</option>
-                                    <option value="standard" ${draft.default_view === "standard" ? "selected" : ""}>Default</option>
-                                    <option value="detailed" ${draft.default_view === "detailed" ? "selected" : ""}>Detail</option>
-                                </select>
-                            </label>
-                            <div class="settings-hint">Minimal keeps a compact dashboard-style summary. Default shows quota cards. Detail expands bars and metadata.</div>
-                            <div class="settings-divider" aria-hidden="true"></div>
-                            <label class="settings-row">
-                                <span>Theme</span>
-                                <select name="theme-mode" aria-label="Theme mode">
-                                    <option value="system" ${draft.theme === "system" ? "selected" : ""}>System</option>
-                                    <option value="light" ${draft.theme === "light" ? "selected" : ""}>Light</option>
-                                    <option value="dark" ${draft.theme === "dark" ? "selected" : ""}>Dark</option>
-                                </select>
-                            </label>
-                            <div class="settings-hint">System follows macOS appearance. Light and Dark override it.</div>
-                        </div>
-                    </section>
+            <section class="settings-section">
+                <h2>Appearance</h2>
+                <div class="settings-card">
+                    <label class="settings-row">
+                        <span>Density</span>
+                        <select name="view-mode" aria-label="Menubar density">
+                            <option value="minimal" ${draft.default_view === "minimal" ? "selected" : ""}>Minimal</option>
+                            <option value="standard" ${draft.default_view === "standard" ? "selected" : ""}>Default</option>
+                            <option value="detailed" ${draft.default_view === "detailed" ? "selected" : ""}>Detail</option>
+                        </select>
+                    </label>
+                    <div class="settings-hint">Minimal keeps a compact dashboard-style summary. Default shows quota cards. Detail expands bars and metadata.</div>
+                    <div class="settings-divider" aria-hidden="true"></div>
+                    <label class="settings-row">
+                        <span>Theme</span>
+                        <select name="theme-mode" aria-label="Theme mode">
+                            <option value="system" ${draft.theme === "system" ? "selected" : ""}>System</option>
+                            <option value="light" ${draft.theme === "light" ? "selected" : ""}>Light</option>
+                            <option value="dark" ${draft.theme === "dark" ? "selected" : ""}>Dark</option>
+                        </select>
+                    </label>
+                    <div class="settings-hint">System follows macOS appearance. Light and Dark override it.</div>
+                </div>
+            </section>
 
-                    <section class="settings-section">
-                        <h2>Status Bar Display</h2>
-                        <div class="settings-card">
-                            ${statusDisplayOptions.map((option) => `
-                                <label class="settings-option">
-                                    <input type="radio" name="status-display" value="${escapeHTML(option.mode)}" ${draft.status_display.mode === option.mode ? "checked" : ""}>
-                                    <span class="settings-option-copy">
-                                        <strong>${escapeHTML(option.label)}</strong>
-                                        ${option.detail(state.snapshot, draft) ? `<em>${escapeHTML(option.detail(state.snapshot, draft))}</em>` : ""}
-                                    </span>
-                                </label>
-                            `).join("")}
-                            ${draft.status_display.mode === "multi_provider" ? `
-                                <div class="settings-divider" aria-hidden="true"></div>
-                                <div class="settings-collapsible ${state.quotaSelectionExpanded ? "" : "collapsed"}" id="quota-selection-collapsible">
-                                    <button type="button" class="settings-collapsible-toggle" data-action="toggle-quota-selection">
-                                        <span>Select quotas (${selectedCount}/3)</span>
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-                                    </button>
-                                    <div class="settings-collapsible-content">
-                                        <div class="settings-hint">Select quotas to display. Hidden providers do not appear here.</div>
-                                        <div class="settings-checklist">
-                                            ${statusOptions.map((option) => {
+            <section class="settings-section">
+                <h2>Status Bar Display</h2>
+                <div class="settings-card">
+                    ${statusDisplayOptions.map((option) => `
+                        <label class="settings-option">
+                            <input type="radio" name="status-display" value="${escapeHTML(option.mode)}" ${draft.status_display.mode === option.mode ? "checked" : ""}>
+                            <span class="settings-option-copy">
+                                <strong>${escapeHTML(option.label)}</strong>
+                                ${option.detail(state.snapshot, draft) ? `<em>${escapeHTML(option.detail(state.snapshot, draft))}</em>` : ""}
+                            </span>
+                        </label>
+                    `).join("")}
+                    ${draft.status_display.mode === "multi_provider" ? `
+                        <div class="settings-divider" aria-hidden="true"></div>
+                        <div class="settings-collapsible ${state.quotaSelectionExpanded ? "" : "collapsed"}" id="quota-selection-collapsible">
+                            <button type="button" class="settings-collapsible-toggle" data-action="toggle-quota-selection">
+                                <span>Select quotas (${selectedCount}/3)</span>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                            </button>
+                            <div class="settings-collapsible-content">
+                                <div class="settings-hint">Select quotas to display. Hidden providers do not appear here.</div>
+                                <div class="settings-checklist">
+                                    ${statusOptions.map((option) => {
         const key = statusSelectionKey(option);
         const checked = selectedKeys.has(key);
         const disabled = !checked && selectedCount >= 3;
         return `
-                                                    <label class="settings-check-item ${disabled ? "is-disabled" : ""}">
-                                                        <input type="checkbox" name="status-selection" value="${escapeHTML(key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
-                                                        <span class="settings-check-copy">
-                                                            <strong>${escapeHTML(option.provider_label)} - ${escapeHTML(option.quota_label)}</strong>
-                                                            <em>${escapeHTML(compactQuotaLabel(option.quota_label, option.quota_key))} \xB7 ${escapeHTML(option.base_provider || "provider")}</em>
-                                                        </span>
-                                                    </label>
-                                                `;
+                                            <label class="settings-check-item ${disabled ? "is-disabled" : ""}">
+                                                <input type="checkbox" name="status-selection" value="${escapeHTML(key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
+                                                <span class="settings-check-copy">
+                                                    <strong>${escapeHTML(option.provider_label)} - ${escapeHTML(option.quota_label)}</strong>
+                                                    <em>${escapeHTML(compactQuotaLabel(option.quota_label, option.quota_key))} \xB7 ${escapeHTML(option.base_provider || "provider")}</em>
+                                                </span>
+                                            </label>
+                                        `;
       }).join("") || '<div class="settings-hint">No visible provider quotas are available yet.</div>'}
-                                        </div>
-                                    </div>
                                 </div>
-                                <div class="settings-preview">
-                                    <span class="settings-preview-label">Preview</span>
-                                    <strong>${escapeHTML(statusDisplayPreview(state.snapshot, draft))}</strong>
-                                </div>
-                            ` : ""}
+                            </div>
                         </div>
-                    </section>
+                        <div class="settings-preview">
+                            <span class="settings-preview-label">Preview</span>
+                            <strong>${escapeHTML(statusDisplayPreview(state.snapshot, draft))}</strong>
+                        </div>
+                    ` : ""}
+                </div>
+            </section>
 
-                    <section class="settings-section">
-                        <h2>Provider Order</h2>
-                        <div class="settings-card">
-                            <div class="settings-hint">Drag or use arrows to reorder. Toggle visibility on the right.</div>
-                            <div class="provider-order-list" id="provider-order-list">
-                                ${orderedOptions.map((provider, index) => {
+            <section class="settings-section">
+                <h2>Provider Order</h2>
+                <div class="settings-card">
+                    <div class="settings-hint">Drag or use arrows to reorder. Toggle visibility on the right.</div>
+                    <div class="provider-order-list" id="provider-order-list">
+                        ${orderedOptions.map((provider, index) => {
         const visible = showAll || draft.visible_providers.includes(provider.id);
         const canMoveUp = index > 0;
         const canMoveDown = index < orderedOptions.length - 1;
         return `
-                                        <div class="provider-order-item ${visible ? "" : "is-hidden"}" draggable="true" data-provider-id="${escapeHTML(provider.id)}">
-                                            <span class="provider-order-handle" aria-hidden="true">${icons.grip}</span>
-                                            <span class="provider-icon ${escapeHTML(providerIconClass(provider))}" aria-hidden="true"></span>
-                                            <div class="provider-order-copy">
-                                                <span class="provider-order-name">${escapeHTML(provider.label)}</span>
-                                                <span class="provider-order-meta">${escapeHTML(provider.base_provider || "provider")}</span>
-                                            </div>
-                                            <div class="provider-order-controls">
-                                                <button type="button" class="provider-order-move" data-provider-move="up" data-provider-id="${escapeHTML(provider.id)}" ${canMoveUp ? "" : "disabled"} aria-label="Move ${escapeHTML(provider.label)} up" title="Move up">${icons.arrowUp}</button>
-                                                <button type="button" class="provider-order-move" data-provider-move="down" data-provider-id="${escapeHTML(provider.id)}" ${canMoveDown ? "" : "disabled"} aria-label="Move ${escapeHTML(provider.label)} down" title="Move down">${icons.arrowDown}</button>
-                                                <label class="provider-order-toggle">
-                                                    <input type="checkbox" name="visible-provider" value="${escapeHTML(provider.id)}" ${visible ? "checked" : ""}>
-                                                    <span>${visible ? "show" : "hide"}</span>
-                                                </label>
-                                            </div>
-                                        </div>
-                                    `;
+                                <div class="provider-order-item ${visible ? "" : "is-hidden"}" draggable="true" data-provider-id="${escapeHTML(provider.id)}">
+                                    <span class="provider-order-handle" aria-hidden="true">${icons.grip}</span>
+                                    <span class="provider-icon ${escapeHTML(providerIconClass(provider))}" aria-hidden="true"></span>
+                                    <div class="provider-order-copy">
+                                        <span class="provider-order-name">${escapeHTML(provider.label)}</span>
+                                        <span class="provider-order-meta">${escapeHTML(provider.base_provider || "provider")}</span>
+                                    </div>
+                                    <div class="provider-order-controls">
+                                        <button type="button" class="provider-order-move" data-provider-move="up" data-provider-id="${escapeHTML(provider.id)}" ${canMoveUp ? "" : "disabled"} aria-label="Move ${escapeHTML(provider.label)} up" title="Move up">${icons.arrowUp}</button>
+                                        <button type="button" class="provider-order-move" data-provider-move="down" data-provider-id="${escapeHTML(provider.id)}" ${canMoveDown ? "" : "disabled"} aria-label="Move ${escapeHTML(provider.label)} down" title="Move down">${icons.arrowDown}</button>
+                                        <label class="provider-order-toggle">
+                                            <input type="checkbox" name="visible-provider" value="${escapeHTML(provider.id)}" ${visible ? "checked" : ""}>
+                                            <span>${visible ? "show" : "hide"}</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            `;
       }).join("")}
-                            </div>
-                        </div>
-                    </section>
-                `;
+                    </div>
+                </div>
+            </section>
+        `;
       document.getElementById("settings-save").disabled = state.saving;
       settingsBody.querySelectorAll("button[data-provider-move]").forEach((button) => {
         button.addEventListener("click", () => {
@@ -929,56 +929,56 @@
     function renderStandardView(providers) {
       const rows = packStandardRows(providers);
       return `
-                    <section class="provider-grid provider-grid-standard">
-                        ${rows.map((row) => `
-                            <div class="provider-row">
-                                ${row.map(({ provider, span }) => renderStandardCard(provider, span)).join("")}
-                            </div>
-                        `).join("")}
-                    </section>
-                `;
+            <section class="provider-grid provider-grid-standard">
+                ${rows.map((row) => `
+                    <div class="provider-row">
+                        ${row.map(({ provider, span }) => renderStandardCard(provider, span)).join("")}
+                    </div>
+                `).join("")}
+            </section>
+        `;
     }
     function renderMinimalView(providers) {
       return `
-                    <section class="minimal-view">
-                        ${providers.map((provider) => `
-                            <article class="minimal-provider-row status-${escapeHTML(provider.status || "healthy")}">
-                                ${providerHeaderMarkup(provider)}
-                                <div class="minimal-quota-list">
-                                    ${providerQuotas(provider).map((quota, index) => `
-                                        ${index > 0 ? '<span class="inline-divider" aria-hidden="true">|</span>' : ""}
-                                        <span class="minimal-quota-inline">
-                                            <span class="minimal-quota-label">${escapeHTML(compactQuotaLabel(quota.label, quota.key))}</span>
-                                            ${sourceTagMarkup(quota)}
-                                            <span class="minimal-quota-percent">${Math.round(clampPercent(quota.percent))}%</span>
-                                            <span class="minimal-quota-reset">${escapeHTML(compactResetLabel(quota))}</span>
-                                        </span>
-                                    `).join("")}
-                                </div>
-                            </article>
-                        `).join("")}
-                    </section>
-                `;
+            <section class="minimal-view">
+                ${providers.map((provider) => `
+                    <article class="minimal-provider-row status-${escapeHTML(provider.status || "healthy")}">
+                        ${providerHeaderMarkup(provider)}
+                        <div class="minimal-quota-list">
+                            ${providerQuotas(provider).map((quota, index) => `
+                                ${index > 0 ? '<span class="inline-divider" aria-hidden="true">|</span>' : ""}
+                                <span class="minimal-quota-inline">
+                                    <span class="minimal-quota-label">${escapeHTML(compactQuotaLabel(quota.label, quota.key))}</span>
+                                    ${sourceTagMarkup(quota)}
+                                    <span class="minimal-quota-percent">${Math.round(clampPercent(quota.percent))}%</span>
+                                    <span class="minimal-quota-reset">${escapeHTML(compactResetLabel(quota))}</span>
+                                </span>
+                            `).join("")}
+                        </div>
+                    </article>
+                `).join("")}
+            </section>
+        `;
     }
     function renderDetailedView(providers) {
       return `
-                    <section class="provider-grid provider-grid-detailed">
-                        ${providers.map((provider) => renderDetailedCard(provider)).join("")}
-                    </section>
-                `;
+            <section class="provider-grid provider-grid-detailed">
+                ${providers.map((provider) => renderDetailedCard(provider)).join("")}
+            </section>
+        `;
     }
     function renderStandardCard(provider, span) {
       const quotas = providerQuotas(provider);
       const columns = ringColumns(quotas.length);
       const ringSize = ringSizeForColumns(columns);
       return `
-                    <article class="provider-card provider-card-standard status-${escapeHTML(provider.status || "healthy")}" style="--card-span:${span || cardSpan(provider)};">
-                        ${standardHeaderMarkup(provider)}
-                        <div class="quota-grid" style="--quota-cols:${columns};--ring-size:${ringSize}px;">
-                            ${quotas.map((quota) => renderStandardQuota(quota)).join("")}
-                        </div>
-                    </article>
-                `;
+            <article class="provider-card provider-card-standard status-${escapeHTML(provider.status || "healthy")}" style="--card-span:${span || cardSpan(provider)};">
+                ${standardHeaderMarkup(provider)}
+                <div class="quota-grid" style="--quota-cols:${columns};--ring-size:${ringSize}px;">
+                    ${quotas.map((quota) => renderStandardQuota(quota)).join("")}
+                </div>
+            </article>
+        `;
     }
     function ringSizeForColumns(columns) {
       if (columns >= 4) return 52;
@@ -1063,11 +1063,11 @@
       const staleClass = stale ? " is-stale" : "";
       const severityTitle = `${standardStatusLabel(provider)} - peak ${Math.round(clampPercent(provider.highest_percent))}%`;
       return `
-                    <span class="provider-status" tabindex="0" role="img" aria-label="${escapeHTML(dotTitle)}" data-updated-at="${escapeHTML(provider.updated_at_time || "")}" data-stale-checked-at="${escapeHTML(provider.stale_checked_at || "")}" data-stale-after="${escapeHTML(String(provider.stale_after_seconds || 0))}" data-attention-title="${escapeHTML(attention || "")}" data-severity-title="${escapeHTML(severityTitle)}">
-                        <span class="provider-status-dot status-${escapeHTML(status)}${attentionClass}${staleClass}"></span>
-                        <span class="provider-status-tip" role="tooltip" aria-hidden="true">${escapeHTML(dotTitle)}</span>
-                    </span>
-                `;
+            <span class="provider-status" tabindex="0" role="img" aria-label="${escapeHTML(dotTitle)}" data-updated-at="${escapeHTML(provider.updated_at_time || "")}" data-stale-checked-at="${escapeHTML(provider.stale_checked_at || "")}" data-stale-after="${escapeHTML(String(provider.stale_after_seconds || 0))}" data-attention-title="${escapeHTML(attention || "")}" data-severity-title="${escapeHTML(severityTitle)}">
+                <span class="provider-status-dot status-${escapeHTML(status)}${attentionClass}${staleClass}"></span>
+                <span class="provider-status-tip" role="tooltip" aria-hidden="true">${escapeHTML(dotTitle)}</span>
+            </span>
+        `;
     }
     function positionStatusTip(el) {
       el.classList.remove("tip-above");
@@ -1088,9 +1088,9 @@
       }
       const tooltip = providerStaleTooltip(provider);
       return `<span class="provider-age" tabindex="0" role="img" aria-label="${escapeHTML(tooltip)}" data-updated-at="${escapeHTML(provider.updated_at_time || "")}" data-stale-after="${escapeHTML(String(provider.stale_after_seconds || 0))}" data-stale-tooltip="${escapeHTML(tooltip)}">
-                    <span class="provider-updated is-stale" data-updated-at="${escapeHTML(provider.updated_at_time || "")}" data-updated-fallback="${escapeHTML(provider.updated_at || "")}" data-stale-after="${escapeHTML(String(provider.stale_after_seconds || 0))}">${escapeHTML(label)}</span>
-                    <span class="provider-status-tip" role="tooltip" aria-hidden="true">${escapeHTML(tooltip)}</span>
-                </span>`;
+            <span class="provider-updated is-stale" data-updated-at="${escapeHTML(provider.updated_at_time || "")}" data-updated-fallback="${escapeHTML(provider.updated_at || "")}" data-stale-after="${escapeHTML(String(provider.stale_after_seconds || 0))}">${escapeHTML(label)}</span>
+            <span class="provider-status-tip" role="tooltip" aria-hidden="true">${escapeHTML(tooltip)}</span>
+        </span>`;
     }
     function peakChipHTML(provider) {
       if (!provider || !provider.peak || typeof window === "undefined" || !window.OnWatchPeak) {
@@ -1119,31 +1119,31 @@
     }
     function standardHeaderMarkup(provider) {
       return `
-                    <div class="provider-header">
-                        <div class="provider-copy">
-                            <span class="provider-icon ${escapeHTML(providerIconClass(provider))}" aria-hidden="true"></span>
-                            <span class="provider-name">${escapeHTML(provider.label)}</span>
-                            ${peakChipHTML(provider)}
-                            ${resetChipHTML(provider)}
-                        </div>
-                        <span class="provider-meta">
-                            ${providerAgeMarkup(provider)}
-                            ${providerStatusMarkup(provider)}
-                        </span>
-                    </div>
+            <div class="provider-header">
+                <div class="provider-copy">
+                    <span class="provider-icon ${escapeHTML(providerIconClass(provider))}" aria-hidden="true"></span>
+                    <span class="provider-name">${escapeHTML(provider.label)}</span>
+                    ${peakChipHTML(provider)}
+                    ${resetChipHTML(provider)}
+                </div>
+                <span class="provider-meta">
+                    ${providerAgeMarkup(provider)}
+                    ${providerStatusMarkup(provider)}
+                </span>
+            </div>
  ${provider.base_provider === "mistral" && provider.subtitle ? `<div class="quota-detail-meta">${escapeHTML(provider.subtitle)}</div>` : ""}
  ${provider.base_provider === "mistral" ? mistralRecovery.markup(provider.connection, provider.connection_status) : ""}
-                `;
+        `;
     }
     function renderDetailedCard(provider) {
       return `
-                    <article class="provider-card provider-card-detailed status-${escapeHTML(provider.status || "healthy")}">
-                        ${providerHeaderMarkup(provider)}
-                        <div class="quota-detail-stack">
-                            ${providerQuotas(provider).map((quota) => renderDetailedQuota(quota)).join("")}
-                        </div>
-                    </article>
-                `;
+            <article class="provider-card provider-card-detailed status-${escapeHTML(provider.status || "healthy")}">
+                ${providerHeaderMarkup(provider)}
+                <div class="quota-detail-stack">
+                    ${providerQuotas(provider).map((quota) => renderDetailedQuota(quota)).join("")}
+                </div>
+            </article>
+        `;
     }
     function sourceTagMarkup(quota) {
       if (quota.is_stale) return '<span class="quota-source-tag">Stale data</span>';
@@ -1164,80 +1164,80 @@
       const reset = compactResetLabel(quota);
       const resetTitle = `Resets ${quota.time_until_reset || quota.reset_at || "unknown"}`;
       return `
-                    <div class="quota-tile status-${escapeHTML(quota.status || "healthy")}">
-                        ${ringMarkup(percent, fullLabel, reset, resetTitle)}
-                        <span class="quota-tile-label" title="${escapeHTML(fullLabel)}">${escapeHTML(label)}</span>
-                        ${usage ? `<span class="quota-tile-usage" title="${escapeHTML(fullValue)}">${escapeHTML(usage)}</span>` : ""}
-                    </div>
-                `;
+            <div class="quota-tile status-${escapeHTML(quota.status || "healthy")}">
+                ${ringMarkup(percent, fullLabel, reset, resetTitle)}
+                <span class="quota-tile-label" title="${escapeHTML(fullLabel)}">${escapeHTML(label)}</span>
+                ${usage ? `<span class="quota-tile-usage" title="${escapeHTML(fullValue)}">${escapeHTML(usage)}</span>` : ""}
+            </div>
+        `;
     }
     function ringMarkup(percent, fullLabel, reset, resetTitle) {
       const circumference = 2 * Math.PI * 15.5;
       const dash = percent / 100 * circumference;
       return `
-                    <div class="quota-ring">
-                        <svg class="quota-meter" viewBox="0 0 40 40" aria-hidden="true">
-                            <title>${escapeHTML(fullLabel)}: ${Math.round(percent)}%</title>
-                            <circle class="quota-track" cx="20" cy="20" r="15.5"></circle>
-                            <circle class="quota-fill" cx="20" cy="20" r="15.5" stroke-dasharray="${dash.toFixed(2)} ${circumference.toFixed(2)}"></circle>
-                        </svg>
-                        <span class="quota-ring-center">
-                            <span class="quota-ring-pct${Math.round(percent) >= 100 ? " is-wide" : ""}">${Math.round(percent)}<span class="quota-ring-unit">%</span></span>
-                            <span class="quota-ring-reset" title="${escapeHTML(resetTitle)}">${escapeHTML(reset)}</span>
-                        </span>
-                    </div>
-                `;
+            <div class="quota-ring">
+                <svg class="quota-meter" viewBox="0 0 40 40" aria-hidden="true">
+                    <title>${escapeHTML(fullLabel)}: ${Math.round(percent)}%</title>
+                    <circle class="quota-track" cx="20" cy="20" r="15.5"></circle>
+                    <circle class="quota-fill" cx="20" cy="20" r="15.5" stroke-dasharray="${dash.toFixed(2)} ${circumference.toFixed(2)}"></circle>
+                </svg>
+                <span class="quota-ring-center">
+                    <span class="quota-ring-pct${Math.round(percent) >= 100 ? " is-wide" : ""}">${Math.round(percent)}<span class="quota-ring-unit">%</span></span>
+                    <span class="quota-ring-reset" title="${escapeHTML(resetTitle)}">${escapeHTML(reset)}</span>
+                </span>
+            </div>
+        `;
     }
     function renderDetailedQuota(quota) {
       const percent = clampPercent(quota.percent);
       const meta = detailedMeta(quota);
       return `
-                    <section class="quota-detail-section status-${escapeHTML(quota.status || "healthy")}">
-                        <div class="quota-detail-head">
-                            <span class="quota-detail-label">${escapeHTML((quota.label || compactQuotaLabel(quota.label, quota.key)) + quotaStatusNote(quota))} ${sourceTagMarkup(quota)}</span>
-                            <span class="quota-reset-line">${icons.clock}<span>${escapeHTML(compactResetLabel(quota))}</span></span>
-                        </div>
+            <section class="quota-detail-section status-${escapeHTML(quota.status || "healthy")}">
+                <div class="quota-detail-head">
+                    <span class="quota-detail-label">${escapeHTML((quota.label || compactQuotaLabel(quota.label, quota.key)) + quotaStatusNote(quota))} ${sourceTagMarkup(quota)}</span>
+                    <span class="quota-reset-line">${icons.clock}<span>${escapeHTML(compactResetLabel(quota))}</span></span>
+                </div>
 
-                        <div class="quota-bar-row">
-                            <div class="quota-bar-track">
-                                <span class="quota-bar-fill status-${escapeHTML(quota.status || "healthy")}" style="width:${percent.toFixed(2)}%;"></span>
-                            </div>
-                            <span class="quota-bar-value">${Math.round(percent)}%</span>
-                        </div>
-                        <div class="quota-detail-meta">
-                            ${meta.map((item, index) => `
-                                ${index > 0 ? '<span class="detail-divider" aria-hidden="true"></span>' : ""}
-                                <span>${escapeHTML(item)}</span>
-                            `).join("")}
-                        </div>
-                    </section>
-                `;
+                <div class="quota-bar-row">
+                    <div class="quota-bar-track">
+                        <span class="quota-bar-fill status-${escapeHTML(quota.status || "healthy")}" style="width:${percent.toFixed(2)}%;"></span>
+                    </div>
+                    <span class="quota-bar-value">${Math.round(percent)}%</span>
+                </div>
+                <div class="quota-detail-meta">
+                    ${meta.map((item, index) => `
+                        ${index > 0 ? '<span class="detail-divider" aria-hidden="true"></span>' : ""}
+                        <span>${escapeHTML(item)}</span>
+                    `).join("")}
+                </div>
+            </section>
+        `;
     }
     function providerHeaderMarkup(provider) {
       return `
-                    <div class="provider-header">
-                        <div class="provider-copy">
-                            <span class="provider-icon ${escapeHTML(providerIconClass(provider))}" aria-hidden="true"></span>
-                            <span class="provider-name">${escapeHTML(provider.label)}</span>
-                            ${peakChipHTML(provider)}
-                            ${resetChipHTML(provider)}
-                        </div>
-                        <span class="provider-meta">
-                            ${providerAgeMarkup(provider)}
-                            ${providerStatusMarkup(provider)}
-                        </span>
-                    </div>
+            <div class="provider-header">
+                <div class="provider-copy">
+                    <span class="provider-icon ${escapeHTML(providerIconClass(provider))}" aria-hidden="true"></span>
+                    <span class="provider-name">${escapeHTML(provider.label)}</span>
+                    ${peakChipHTML(provider)}
+                    ${resetChipHTML(provider)}
+                </div>
+                <span class="provider-meta">
+                    ${providerAgeMarkup(provider)}
+                    ${providerStatusMarkup(provider)}
+                </span>
+            </div>
  ${provider.base_provider === "mistral" && provider.subtitle ? `<div class="quota-detail-meta">${escapeHTML(provider.subtitle)}</div>` : ""}
  ${provider.base_provider === "mistral" ? mistralRecovery.markup(provider.connection, provider.connection_status) : ""}
-                `;
+        `;
     }
     function renderStateCard(title, bodyCopy) {
       return `
-                    <article class="state-card">
-                        <strong>${escapeHTML(title)}</strong>
-                        <span>${escapeHTML(bodyCopy)}</span>
-                    </article>
-                `;
+            <article class="state-card">
+                <strong>${escapeHTML(title)}</strong>
+                <span>${escapeHTML(bodyCopy)}</span>
+            </article>
+        `;
     }
     function activePreferences() {
       return state.settingsOpen && state.draft ? state.draft : state.preferences;
