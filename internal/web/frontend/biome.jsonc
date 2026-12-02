@@ -1,8 +1,6 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
 
-  // The dashboard JS had no linter or formatter. Biome does both in one tool,
-  // so there is no ESLint + Prettier pair to keep in step.
   "files": {
     // The dashboard JS only: legacy.js, main.js, the vitest config and the
     // tests, never node_modules or the generated bundle.
