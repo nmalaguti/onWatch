@@ -2,25 +2,15 @@
 // its cycles and overview tables from the data the API returns, and renders a
 // window quota as an amount against its limit.
 //
-// happy-dom supplies document, window, localStorage, sessionStorage, navigator and
-// getComputedStyle, so the page is built from real elements; only the network and
-// the Chart.js instance the page would own are faked.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The page, the chart on it and the network come from ./dashboard.js: happy-dom
+// supplies the real elements, and only the fetch and the Chart.js instance the
+// page would own are faked.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { addElement, existingChart, quietWarnings, resetDashboard, State, stubFetch } from './dashboard.js';
 
-// legacy.js runs at load and has no exports: it publishes the state and render
-// functions the dashboard's tests drive through the global object (see the
-// Object.assign(globalThis, ...) in legacy.js). Importing it for its side effects
-// is enough, and the globals exist once the import resolves.
-await import('../legacy.js');
-
-const { State, fetchHistory, renderCyclesTable, renderOverviewTable, windowQuotaSampleHTML } = globalThis;
+const { fetchHistory, renderCyclesTable, renderOverviewTable, windowQuotaSampleHTML } = globalThis;
 
 const AT = new Date().toISOString();
-
-// State is one object for the life of the file, so a test that writes to it would
-// leave the next one order-dependent: snapshot it as the module loaded it and put
-// that back after each test.
-const initialState = structuredClone(State);
 
 // The quotas the window providers report. opencode reports percentages;
 // commandcode reports an amount and a limit per window, in credits for the two
@@ -40,61 +30,32 @@ function quotas(provider) {
 // getCurrentProvider() reads the page: a provider's quota-grid element is how the
 // dashboard knows which tab it is on, so the test renders that grid element.
 function showProvider(provider) {
-  const grid = document.createElement('div');
-  grid.id = `quota-grid-${provider}`;
-  document.body.append(grid);
+  addElement(`quota-grid-${provider}`);
 }
 
 function tableElements() {
   for (const id of ['cycles-thead', 'cycles-tbody', 'overview-thead', 'overview-tbody']) {
-    const el = document.createElement(id.endsWith('thead') ? 'thead' : 'tbody');
-    el.id = id;
-    document.body.append(el);
+    addElement(id, id.endsWith('thead') ? 'thead' : 'tbody');
   }
 }
 
-// The chart the page owns in the browser; Chart.js is not loaded here, so the test
-// supplies the parts fetchHistory touches.
-function fakeChart() {
-  return {
-    data: { datasets: [] },
-    options: { scales: { x: {}, y: {} } },
-    getDatasetMeta: vi.fn(() => ({})),
-    update: vi.fn(),
-  };
-}
+beforeEach(() => quietWarnings());
 
-beforeEach(() => {
-  // A failed history request warns; keep the test output readable.
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-});
-
-afterEach(() => {
-  for (const key of Object.keys(State)) delete State[key];
-  Object.assign(State, structuredClone(initialState));
-  document.body.innerHTML = '';
-  localStorage.clear();
-  sessionStorage.clear();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+afterEach(resetDashboard);
 
 describe.each(['opencode', 'commandcode'])('%s window dashboard', (provider) => {
   function stubHistory(quotasIn) {
     let fail = false;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({
-        ok: !fail,
-        status: fail ? 500 : 200,
-        json: async () => [
-          {
-            capturedAt: AT,
-            quotas: quotasIn.map((q) => ({ name: q.name, utilization: q.percent })),
-          },
-        ],
-      })),
-    );
+    stubFetch(async () => ({
+      ok: !fail,
+      status: fail ? 500 : 200,
+      json: async () => [
+        {
+          capturedAt: AT,
+          quotas: quotasIn.map((q) => ({ name: q.name, utilization: q.percent })),
+        },
+      ],
+    }));
     return { failWith: () => (fail = true) };
   }
 
@@ -102,7 +63,7 @@ describe.each(['opencode', 'commandcode'])('%s window dashboard', (provider) => 
     showProvider(provider);
     const quotasIn = quotas(provider);
     const { failWith } = stubHistory(quotasIn);
-    State.chart = fakeChart();
+    State.chart = existingChart();
 
     for (const range of ['7d', '30d']) {
       await fetchHistory(range);
