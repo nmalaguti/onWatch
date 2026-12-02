@@ -8,17 +8,6 @@ import (
 	"time"
 )
 
-// readMenubarHTML loads the popover page template: its markup and the tags that
-// load the stylesheet and the script.
-func readMenubarHTML(t *testing.T) string {
-	t.Helper()
-	page, err := templatesFS.ReadFile("templates/menubar.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(page)
-}
-
 // readMenubarCSS loads the popover stylesheet, which the page links instead of
 // carrying it inline.
 func readMenubarCSS(t *testing.T) string {
