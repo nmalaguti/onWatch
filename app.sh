@@ -256,24 +256,29 @@ do_test() {
     success "All tests passed."
 }
 
-# The dashboard JS tests live in internal/web/frontend and are not Go tests.
-# vitest needs node >= 22.12; without it the Go suite still runs and only warns,
-# and the CI Frontend tests job is what enforces the JS half. The node check also
-# skips a node that does not run (e.g. a mise shim with no version selected).
+# The dashboard JS (lint with biome, tests with vitest) lives in
+# internal/web/frontend and is not Go. Both need node >= 22.12; without it the Go
+# suite still runs and only warns, and the CI Frontend tests job is what enforces
+# the JS half. The node check also skips a node that does not run (e.g. a mise shim
+# with no version selected).
 do_js_test() {
     local frontend="$SCRIPT_DIR/internal/web/frontend"
     local node_ok='const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 12) ? 0 : 1)'
 
     if ! command -v npm &>/dev/null || ! node -e "$node_ok" 2>/dev/null; then
-        warn "Skipping the dashboard JS tests: they need npm and node >= 22.12."
+        warn "Skipping the dashboard JS lint and tests: they need npm and node >= 22.12."
         return 0
     fi
 
-    info "Running dashboard JS tests (vitest)..."
     # npm ci wipes node_modules, so only run it when the lockfile is newer than the last install.
     if [[ "$frontend/package-lock.json" -nt "$frontend/node_modules/.package-lock.json" ]]; then
         npm --prefix "$frontend" ci
     fi
+
+    info "Running dashboard JS lint (biome)..."
+    npm --prefix "$frontend" run lint
+
+    info "Running dashboard JS tests (vitest)..."
     npm --prefix "$frontend" test
 }
 
