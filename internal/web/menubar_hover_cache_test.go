@@ -344,7 +344,7 @@ function render() {}
 func TestMenubarInitRunsAfterTopLevelBindings(t *testing.T) {
 	js := readMenubarJS(t)
 
-	initCall := strings.Index(js, "\n            init();")
+	initCall := strings.Index(js, "\n    init();")
 	if initCall < 0 {
 		t.Fatal("the popover script is missing the top-level init() call")
 	}
