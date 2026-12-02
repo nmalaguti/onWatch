@@ -58,11 +58,12 @@
     },
     {
       // The menubar page's script: the page's own inline script, dedented by
-      // the page's 8-space indent, with its data-block reader rewritten. The
-      // contents of its template literals are untouched, because they render
-      // into the DOM. A reformat would bury what the move changed and rewrite
-      // its double quotes to the configured single ones, so it gets legacy.js's
-      // treatment until the file is refactored. The plugins still run over it.
+      // the page's 8-space indent, template literals included (their
+      // indentation only aligns the HTML the script builds). Its data-block
+      // reader was rewritten. A reformat would bury what the move changed and
+      // rewrite its double quotes to the configured single ones, so it gets
+      // legacy.js's treatment until the file is refactored. The plugins still
+      // run over it.
       "includes": ["menubar/main.js"],
       "formatter": { "enabled": false },
       "assist": { "enabled": false },
