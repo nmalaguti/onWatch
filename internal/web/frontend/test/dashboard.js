@@ -1,4 +1,4 @@
-// Shared setup for the history tests: it runs the dashboard's legacy script and
+// Shared setup for the dashboard tests: it runs the dashboard's legacy script and
 // hands back the globals those tests drive.
 //
 // happy-dom supplies document, window, localStorage, sessionStorage, navigator

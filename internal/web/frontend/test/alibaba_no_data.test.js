@@ -32,9 +32,9 @@ describe('the Alibaba card before the first poll', () => {
     expect(grid.innerHTML).toContain('empty-state');
     expect(grid.innerHTML).not.toContain('0.0%');
     expect(grid.innerHTML).toContain('No Alibaba data yet');
-    // The rendered empty state counts as a match, so it is not redrawn: with the
-    // Go test's fake element this needed a stubbed querySelector, the real one
-    // finds the paragraph the render wrote.
+    // The rendered empty state counts as a match, so it is not redrawn: the real
+    // grid lets the check find the paragraph the render just wrote, rather than
+    // needing the empty state faked for it.
     expect(alibabaQuotaSetsMatch(grid, [])).toBe(true);
 
     // A real payload still renders cards.

@@ -17,9 +17,11 @@ const usage = {
 
 // The submit handler is async and requestSubmit does not wait for it: one
 // macrotask turn lets its fetch and render finish.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 async function submit(form) {
   form.requestSubmit();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await settle();
 }
 
 // buildPanel builds the elements the page has for the panel. The dimension is a
@@ -55,9 +57,10 @@ describe('the Zenmux usage panel', () => {
     });
 
     const panel = buildPanel();
+    // setupZenmuxUsage submits the form itself, so this is the first load.
     setupZenmuxUsage();
+    await settle();
 
-    await submit(panel.form);
     expect(panel.results.innerHTML).toContain('sample/model');
     expect(panel.status.textContent).toBe('');
     expect(panel.stale.classList.contains('stale')).toBe(false);
