@@ -55,7 +55,7 @@ On `go.sum` changes, update `vendorHash` in `flake.nix` (run `nix build .#onwatc
 
 **JS tests and lint (vitest + happy-dom, biome)**
 
-Dashboard JS tests run under vitest from `internal/web/frontend/`, next to the modules they import (`test/*.test.js`). New frontend tests go there, and the older node-driven Go tests (the ones that build a script and run it with `node`) should be migrated to it as they are touched.
+Dashboard JS tests run under vitest from `internal/web/frontend/`, next to the modules they import (`test/*.test.js`). New frontend tests go there, and the older node-driven Go tests (the ones that build a script and run it with `node`) should be migrated to it as they are touched. The CSS checks live there too: `test/css_menubar.test.js` mounts `static/menubar.css` in happy-dom and asserts the computed style (the attention ring's themed colours, the icon masks), `test/css_assets.test.js` scans both sheets' text for the files their `url()`s name, and the layout claims (settings tab order, providers panel, compact checkbox lists, page width) are measured in a real browser by `tests/e2e/tests/test_settings_layout.py`; the e2e suite runs in CI only, `./app.sh --test` does not run it.
 
 > [!NOTE]
 > Node is only needed to run these tests, never to build: esbuild is a Go tool, so `./app.sh --build` and `--generate` need no node.
