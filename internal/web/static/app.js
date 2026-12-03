@@ -210,6 +210,7 @@
     buildProviderCardDatasets,
     chartStaleMark,
     fetchCodexUsage,
+    fetchCurrent,
     fetchHistory,
     isChartSeriesKey,
     markHistoryFailureStale,
