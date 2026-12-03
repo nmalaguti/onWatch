@@ -5,18 +5,6 @@ import (
 	"testing"
 )
 
-func readStaticAppJS(t *testing.T) string {
-	t.Helper()
-	data, err := frontendSource()
-	if err != nil {
-		t.Fatalf("read static/app.js: %v", err)
-	}
-	// Normalize CRLF: a Windows checkout writes the asset with CRLF, and tests
-	// that slice on "\n" (or match multi-line needles) would otherwise fail
-	// only there.
-	return strings.ReplaceAll(string(data), "\r\n", "\n")
-}
-
 func TestAppJS_TimezoneSettingsPopulateBeforeLoad(t *testing.T) {
 	t.Parallel()
 

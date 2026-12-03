@@ -166,14 +166,14 @@ global.Date = RealDate;
 `)
 }
 
-// The dashboard and the popover must load the shared helper and use its chip
-// and ticker instead of the removed Anthropic promo code.
+// The dashboard and the popover must use the shared helper's chip and ticker
+// instead of the removed Anthropic promo code. The templates' half (that both
+// pages load the helper) is a template check.
 func TestPeakHoursSharedChipWiring(t *testing.T) {
 	appJS := readStaticFile(t, "static/app.js")
 	menubarJS := readStaticFile(t, "static/menubar.js")
 	menubarCSS := readStaticFile(t, "static/menubar.css")
 	menubarHTML := readStaticFile(t, "templates/menubar.html")
-	layout := readStaticFile(t, "templates/layout.html")
 
 	// The popover's promo code must be gone from every part of the page, not just
 	// its script: a leftover tag name or rule would still be a leftover.
@@ -194,12 +194,6 @@ func TestPeakHoursSharedChipWiring(t *testing.T) {
 		if !strings.Contains(source, "refreshPeakChips") {
 			t.Errorf("%s must refresh peak chips on the 30s ticker", name)
 		}
-	}
-	if !strings.Contains(layout, "/static/peak-hours.js?v=") {
-		t.Error("layout.html must load peak-hours.js")
-	}
-	if !strings.Contains(menubarHTML, "/static/peak-hours.js?v=") {
-		t.Error("menubar.html must load peak-hours.js")
 	}
 	for _, provider := range []string{"commandcode", "opencode", "deepseek"} {
 		if !strings.Contains(appJS, "peakProviderMeta") || !strings.Contains(appJS, provider+":") {

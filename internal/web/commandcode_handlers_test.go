@@ -15,31 +15,6 @@ import (
 	"github.com/onllm-dev/onwatch/v2/internal/tracker"
 )
 
-// readStaticFile reads an embedded dashboard asset for static wiring checks.
-// Templates and static assets live in two separate embed.FS values.
-func readStaticFile(t *testing.T, name string) string {
-	t.Helper()
-	fsys := staticFS
-	if strings.HasPrefix(name, "templates/") {
-		fsys = templatesFS
-	}
-	var data []byte
-	var err error
-	if name == "static/app.js" {
-		data, err = frontendSource()
-	} else if name == "static/menubar.js" {
-		data, err = menubarSource()
-	} else {
-		data, err = fsys.ReadFile(name)
-	}
-	if err != nil {
-		t.Fatalf("read %s: %v", name, err)
-	}
-	// Normalize CRLF so multi-line needles match on a Windows checkout, where
-	// the working tree (and thus the embedded asset) has CRLF line endings.
-	return strings.ReplaceAll(string(data), "\r\n", "\n")
-}
-
 func createTestConfigWithCommandCode() *config.Config {
 	return &config.Config{
 		CommandCodeAPIKey:  "user_test_key",
@@ -812,12 +787,11 @@ func TestFormatTokenCount(t *testing.T) {
 }
 
 func TestCommandCodeStaticAssetsWired(t *testing.T) {
-	// The dashboard reads the grid by element id, so a rename in the template
-	// without a matching JS change would silently blank the tab.
+	// The dashboard reads the grid by element id and the popover its icon by
+	// class; those assets are checked in the CSS and template tests, so this
+	// test holds the script's side of the wiring.
 	appJS := readStaticAppJS(t)
-	dashboardHTML := readStaticFile(t, "templates/dashboard.html")
 	menubarJS := readStaticFile(t, "static/menubar.js")
-	menubarCSS := readMenubarCSS(t)
 
 	for _, needle := range []string{
 		"quota-grid-commandcode",
@@ -843,12 +817,6 @@ func TestCommandCodeStaticAssetsWired(t *testing.T) {
 	updateBody := appJS[updateIdx : updateIdx+updateEnd]
 	if !strings.Contains(updateBody, "!commandCodeQuotaSetsMatch(container, data.quotas)") {
 		t.Error("commandcode branch must gate rendering on the quota-set match check")
-	}
-	if !strings.Contains(dashboardHTML, "quota-grid-commandcode") {
-		t.Error("dashboard.html is missing the commandcode grid")
-	}
-	if !strings.Contains(menubarCSS, "provider-icon-commandcode") {
-		t.Error("menubar.css is missing the commandcode icon class")
 	}
 	// The menubar quota line must render credit windows with a unit suffix:
 	// "5.37/14.00 cr" grounds the arc the same way "$21.26/$69.87" does for
