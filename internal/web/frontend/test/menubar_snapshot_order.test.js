@@ -3,8 +3,11 @@
 // superseded request's failure must not put an error over newer data.
 //
 // The page and its loading come from ./menubar.js. Its own file because the
-// generation and build-time guards are module-level and survive resetMenubar:
-// with nothing else in the file they start from zero here.
+// generation and build-time guards are module state that resetMenubar cannot
+// reset: they start from zero here, every snapshot below is built strictly
+// newer than the last, and the guard a case exercises depends on what the cases
+// before it applied. So these cases rely on running in file order - no
+// it.only, no it.concurrent, no reordering.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountMenubar, resetMenubar } from './menubar.js';

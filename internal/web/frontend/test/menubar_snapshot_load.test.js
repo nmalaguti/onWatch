@@ -8,7 +8,7 @@
 // are happy-dom's; only the network is stubbed.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mountMenubar, resetMenubar, seedSnapshotCache, stubFetch } from './menubar.js';
+import { mountMenubar, newKeys, resetMenubar, seedSnapshotCache, storageKeys, stubFetch } from './menubar.js';
 
 const { init, loadSnapshot, readCachedSnapshot, state, writeCachedSnapshot } = await mountMenubar();
 
@@ -73,30 +73,36 @@ describe('loadSnapshot and the cache', () => {
 
   it('leaves the last good entry behind when the network fails', async () => {
     const good = snapshot([providerCard({ id: 'good' })]);
+    const before = storageKeys();
     stubFetch(async () => ({ ok: true, json: async () => good }));
     await loadSnapshot();
-    const stored = localStorage.getItem(localStorage.key(0));
+    // The entry the successful load added, so the comparison below reads the
+    // cache and not one of the page's preference entries.
+    const [key] = newKeys(before);
+    const stored = localStorage.getItem(key);
 
     stubFetch(async () => {
       throw new Error('offline');
     });
     await loadSnapshot();
 
-    expect(localStorage.getItem(localStorage.key(0))).toBe(stored);
+    expect(localStorage.getItem(key)).toBe(stored);
     expect(readCachedSnapshot().providers[0].id).toBe('good');
     expect(state.error).toBe('offline');
   });
 
   it('leaves the last good entry behind when the response is not ok', async () => {
     const good = snapshot([providerCard({ id: 'good' })]);
+    const before = storageKeys();
     stubFetch(async () => ({ ok: true, json: async () => good }));
     await loadSnapshot();
-    const stored = localStorage.getItem(localStorage.key(0));
+    const [key] = newKeys(before);
+    const stored = localStorage.getItem(key);
 
     stubFetch(async () => ({ ok: false, status: 503 }));
     await loadSnapshot();
 
-    expect(localStorage.getItem(localStorage.key(0))).toBe(stored);
+    expect(localStorage.getItem(key)).toBe(stored);
     expect(state.error).toContain('503');
   });
 });
@@ -123,13 +129,13 @@ describe('init', () => {
   });
 
   it('drops an entry the renderer cannot read and fetches anyway', async () => {
-    seedSnapshotCache(writeCachedSnapshot, { providers: [null] });
+    const key = seedSnapshotCache(writeCachedSnapshot, { providers: [null] });
     const held = holdRequests();
 
     const started = init();
 
     expect(state.snapshot).toBeNull();
-    expect(localStorage.length).toBe(0);
+    expect(localStorage.getItem(key)).toBeNull();
     expect(held.length).toBe(2);
 
     answer(held, snapshot([providerCard({ id: 'fresh' })]));
@@ -139,7 +145,7 @@ describe('init', () => {
   });
 
   it('drops an entry whose first paint throws and fetches anyway', async () => {
-    seedSnapshotCache(writeCachedSnapshot, snapshot());
+    const key = seedSnapshotCache(writeCachedSnapshot, snapshot());
     const held = holdRequests();
     // A real paint failure: render() drives the settings panel's class list,
     // so one throwing call puts the popover in the state a broken render
@@ -153,7 +159,7 @@ describe('init', () => {
 
     expect(state.snapshot).toBeNull();
     expect(state.loading).toBe(true);
-    expect(localStorage.length).toBe(0);
+    expect(localStorage.getItem(key)).toBeNull();
     expect(body().textContent).toContain('Fetching quota snapshot');
 
     answer(held, snapshot([providerCard({ id: 'fresh' })]));

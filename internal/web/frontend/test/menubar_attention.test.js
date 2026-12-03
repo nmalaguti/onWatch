@@ -12,7 +12,8 @@ import { mountMenubar, resetMenubar } from './menubar.js';
 
 const MINUTE = 60 * 1000;
 
-const { providerHeaderMarkup, renderStandardCard, standardHeaderMarkup } = await mountMenubar();
+const { providerHeaderMarkup, renderDetailedCard, renderStandardCard, standardHeaderMarkup } =
+  await mountMenubar();
 
 afterEach(resetMenubar);
 
@@ -77,6 +78,30 @@ describe('a card that needs an action', () => {
     expect(denied.querySelector('.quota-source-tag')).toBeNull();
   });
 
+  it('prints no inline tag in either card view', () => {
+    // The three actions a card can ask for, each rendered the way the standard
+    // and the detailed view build it: the tag used to sit next to the provider
+    // name in both, so a card-level check has to cover both.
+    const cards = {
+      reconnect: codex({ connection_status: 'reconnect' }),
+      denied: codex({ connection: { reason: 'browser_access_denied' } }),
+      // Re-authentication: a paused provider that is not Codex.
+      reauth: codex({
+        id: 'anthropic',
+        label: 'Anthropic',
+        base_provider: 'anthropic',
+        connection_status: 'paused',
+      }),
+    };
+
+    for (const [action, provider] of Object.entries(cards)) {
+      for (const markup of [renderStandardCard(provider, 2), renderDetailedCard(provider)]) {
+        const card = renderInto(markup);
+        expect(card.outerHTML, action).not.toContain('quota-source-tag');
+      }
+    }
+  });
+
   it('keeps the age and the quotas visible', () => {
     const header = renderInto(standardHeaderMarkup(codex({ connection_status: 'paused' })));
     const card = renderInto(renderStandardCard(codex({ connection_status: 'paused' }), 2));
@@ -87,6 +112,12 @@ describe('a card that needs an action', () => {
     // The tile keeps the page's semantic label for the weekly window.
     expect(card.querySelector('.quota-tile-label').textContent).toBe('Weekly');
     expect(card.querySelector('.quota-source-tag')).toBeNull();
+    // A card that asks for an action still shows its numbers: the tile is only
+    // worth asserting if nothing above it hides it.
+    const grid = card.querySelector('.quota-grid');
+    expect(grid).not.toBeNull();
+    expect(grid.closest('.hidden')).toBeNull();
+    expect(grid.style.display).not.toBe('none');
   });
 });
 
@@ -114,7 +145,9 @@ describe('a card that needs nothing', () => {
 
     expect(dotOf(header).classList.contains('status-attention')).toBe(false);
     expect(header.querySelector('.quota-source-tag')).toBeNull();
-    expect(header.textContent).not.toContain('Updates unavailable');
+    // The markup, not the text: the phrase moved onto an attribute once, where
+    // textContent could not see it.
+    expect(header.outerHTML).not.toContain('Updates unavailable');
   });
 });
 

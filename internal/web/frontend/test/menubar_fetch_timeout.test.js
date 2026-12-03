@@ -29,7 +29,9 @@ function stubHungFetch() {
     vi.fn((url, options) => {
       requests.push({ url, signal: options.signal });
       return new Promise((_resolve, reject) => {
-        options.signal.addEventListener('abort', () => reject(new Error('aborted')));
+        // Rejected with the signal's reason, as a real fetch is, so a test can
+        // tell the caller's abort from the page's deadline by the error.
+        options.signal.addEventListener('abort', () => reject(options.signal.reason));
       });
     }),
   );
@@ -54,22 +56,23 @@ describe('a hung daemon', () => {
   it('lets an external abort win over the deadline', async () => {
     stubHungFetch();
     const external = new AbortController();
-    let settled = false;
+    let rejection = null;
 
     // A deadline close enough to the abort to tell which one ended the request.
     const request = menubarFetch('/api/menubar/summary', { signal: external.signal }, 100);
-    request.catch(() => {
-      settled = true;
+    request.catch((error) => {
+      rejection = error;
     });
     await vi.advanceTimersByTimeAsync(20);
-    expect(settled).toBe(false);
+    expect(rejection).toBeNull();
 
     external.abort();
+    // One tick, not the whole deadline: the request settles on the abort, and
+    // its timer goes with it rather than waiting out the 100ms.
     await vi.advanceTimersByTimeAsync(1);
-    expect(settled).toBe(true);
 
-    // The deadline it beat left nothing behind either.
-    await vi.advanceTimersByTimeAsync(100);
+    expect(rejection).not.toBeNull();
+    expect(rejection.name).toBe('AbortError');
     expect(vi.getTimerCount()).toBe(0);
   });
 

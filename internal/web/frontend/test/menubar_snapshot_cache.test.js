@@ -10,7 +10,7 @@
 // happy-dom's own and nothing here is faked.
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { mountMenubar, resetMenubar, seedSnapshotCache } from './menubar.js';
+import { mountMenubar, newKeys, resetMenubar, seedSnapshotCache, storageKeys } from './menubar.js';
 
 const { readCachedSnapshot, restoreCachedSnapshot, state, writeCachedSnapshot } = await mountMenubar();
 
@@ -39,19 +39,25 @@ const seed = (stored, options) => seedSnapshotCache(writeCachedSnapshot, stored,
 
 describe('the cache entry', () => {
   it('round trips through one entry', () => {
+    const before = storageKeys();
     const written = snapshot();
 
     writeCachedSnapshot(written);
 
     expect(readCachedSnapshot()).toEqual(written);
-    expect(localStorage.length).toBe(1);
+    expect(newKeys(before).length).toBe(1);
   });
 
   it('overwrites the entry instead of appending to it', () => {
+    const before = storageKeys();
+
     writeCachedSnapshot(snapshot());
+    const first = newKeys(before);
     writeCachedSnapshot(snapshot([providerCard({ id: 'anthropic' })]));
 
-    expect(localStorage.length).toBe(1);
+    // The same single key, rewritten: a second entry would show up as another
+    // key here.
+    expect(newKeys(before)).toEqual(first);
     expect(readCachedSnapshot().providers[0].id).toBe('anthropic');
   });
 
