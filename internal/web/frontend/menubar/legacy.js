@@ -2531,18 +2531,30 @@ function escapeHTML(value) {
 // block at the bottom because the Go tests that still run slices of this
 // script as a plain script would trip over an `export` keyword on a
 // declaration.
+//
+// The page is still a classic script bundled by esbuild, so these names are
+// only for those tests to import: esbuild drops an export nothing imports,
+// and the bundle in static/ is unchanged.
 export {
     init,
     ageLabelFromTimestamp,
     applyTheme,
+    loadSnapshot,
+    menubarFetch,
     providerAgeLabel,
+    providerHeaderMarkup,
     providerStaleFromAttributes,
     providerStaleNow,
+    readCachedSnapshot,
+    renderDetailedCard,
     renderStandardCard,
     reportPreferredHeight,
+    requestFreshSnapshot,
+    restoreCachedSnapshot,
     staleTooltipText,
     standardHeaderMarkup,
     state,
     updateAgeLabels,
-    updateHeader
+    updateHeader,
+    writeCachedSnapshot
 };
