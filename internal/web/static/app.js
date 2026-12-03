@@ -244,6 +244,7 @@
     setupProviderSelector,
     setupZenmuxUsage,
     showDetailModal,
+    startAutoRefresh,
     windowQuotaSampleHTML,
     zenmuxCardsHTML,
     zenmuxEndpointRowsHTML,

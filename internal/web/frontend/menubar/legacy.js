@@ -1270,9 +1270,7 @@ function providerAgeMarkup(provider) {
 }
 
 // Peak chip: an inline helper so the header stays synchronous and
-// the shared schedule lives in one place (peak-hours.js). Kept in
-// the header-function region so the node tests that slice that
-// region evaluate it with no extra stub.
+// the shared schedule lives in one place (peak-hours.js).
 function peakChipHTML(provider) {
     if (!provider || !provider.peak || typeof window === "undefined" || !window.OnWatchPeak) {
         return "";
@@ -2527,10 +2525,7 @@ function escapeHTML(value) {
 }
 
 // The entry module imports these: it starts the page once this file has
-// finished evaluating, and the vitest tests drive the rest. Kept as one
-// block at the bottom because the Go tests that still run slices of this
-// script as a plain script would trip over an `export` keyword on a
-// declaration.
+// finished evaluating, and the vitest tests drive the rest.
 //
 // The page is still a classic script bundled by esbuild, so these names are
 // only for those tests to import: esbuild drops an export nothing imports,
@@ -2550,6 +2545,7 @@ export {
     renderStandardCard,
     reportPreferredHeight,
     requestFreshSnapshot,
+    resetRefreshTimer,
     restoreCachedSnapshot,
     staleTooltipText,
     standardHeaderMarkup,

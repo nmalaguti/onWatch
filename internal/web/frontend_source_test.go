@@ -11,8 +11,7 @@ import (
 // frontendSource returns the dashboard's JavaScript source, not the generated
 // static/app.js: the tests assert on the source's exact text, and esbuild
 // reprints it (quotes, numbers, no comments). The entry module main.js only
-// holds imports, so it is left out; the rest is concatenated, which is what the
-// tests that run the script in Node need as well.
+// holds imports, so it is left out.
 func frontendSource() ([]byte, error) {
 	files, err := filepath.Glob(filepath.Join("frontend", "*.js"))
 	if err != nil {
@@ -36,9 +35,9 @@ func frontendSource() ([]byte, error) {
 
 // menubarSource returns the menubar page's JavaScript source, not the generated
 // static/menubar.js: the tests assert on the source's exact text, and esbuild
-// reprints it. It lives in a subdirectory so frontendSource's glob, whose files
-// the dashboard tests run as one script, never picks up the page's init(). The
-// entry module only holds imports, so it is left out for the same reason.
+// reprints it. It lives in a subdirectory so frontendSource's glob never picks
+// up the page's init(). The entry module only holds imports, so it is left out
+// for the same reason.
 func menubarSource() ([]byte, error) {
 	files, err := filepath.Glob(filepath.Join("frontend", "menubar", "*.js"))
 	if err != nil {
@@ -82,21 +81,6 @@ func readMenubarJS(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return string(src)
-}
-
-// menubarSlice returns the text between two anchors, failing when either is
-// missing.
-func menubarSlice(t *testing.T, html, start, end string) string {
-	t.Helper()
-	startIndex := strings.Index(html, start)
-	if startIndex < 0 {
-		t.Fatalf("the menubar page is missing %q", start)
-	}
-	endIndex := strings.Index(html[startIndex:], end)
-	if endIndex < 0 {
-		t.Fatalf("the menubar page is missing %q after %q", end, start)
-	}
-	return html[startIndex : startIndex+endIndex]
 }
 
 // readStaticFile reads an embedded dashboard asset for static wiring checks.

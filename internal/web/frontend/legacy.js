@@ -238,9 +238,8 @@ const State = {
 // esbuild wraps the bundle in an IIFE, so top-level declarations are no longer page globals. The e2e
 // tests (page.evaluate), the vitest tests under frontend/test/ and devtools reach the dashboard's state
 // and a few render functions through window; add a name here when a test needs it. Nothing is exported
-// from this file: an `export` makes it an ES module to node, which breaks the Go tests that concatenate
-// frontend/*.js and run it as a script, so the vitest tests import it for its side effects and take
-// their functions from here instead.
+// from this file: the vitest tests import it for its side effects and take their functions from here
+// instead.
 Object.assign(globalThis, {
   State,
   accountOverviewCardHTML,
@@ -275,6 +274,7 @@ Object.assign(globalThis, {
   setupProviderSelector,
   setupZenmuxUsage,
   showDetailModal,
+  startAutoRefresh,
   windowQuotaSampleHTML,
   zenmuxCardsHTML,
   zenmuxEndpointRowsHTML,
