@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/onllm-dev/onwatch/v2/internal/config"
 )
 
 // readTemplate reads one of the embedded page templates, named as it sits under
@@ -35,27 +37,41 @@ func servedSettingsPage(t *testing.T) string {
 }
 
 // Every /static file a template names has to be embedded: a renamed asset would
-// 404 in a browser and nothing else would notice. The value is anchored on the
-// /static path so an external URL that happens to contain /static is not checked,
-// it may be single- or double-quoted, and it drops the BasePath prefix and the
-// ?v= cache buster. Provider icons are built by a printf in dashboard.html, so
-// they are not literal URLs here (TestTemplates_ProviderTabIconsExist covers
-// them).
+// 404 in a browser and nothing else would notice. A value may be single- or
+// double-quoted and may carry the BasePath prefix in any spacing; an absolute URL
+// is somebody else's asset and is skipped, while a local /static reference this
+// test cannot read is an error rather than a pass, so an unreadable form cannot
+// hide. Provider icons are built by a printf in dashboard.html, so they are not
+// literal URLs here (TestTemplates_ProviderTabIconsExist covers them).
 func TestTemplates_StaticReferencesExist(t *testing.T) {
 	t.Parallel()
 
-	ref := regexp.MustCompile(`(?:src|href)=["']((?:\{\{\.BasePath\}\})?/static/[^"']*)["']`)
+	value := regexp.MustCompile(`(?:src|href)=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
+	basePath := regexp.MustCompile(`^\{\{\s*\$?\.BasePath\s*\}\}`)
 	found := 0
 	for _, name := range templateNames(t) {
-		for _, match := range ref.FindAllStringSubmatch(readTemplate(t, name), -1) {
+		for _, match := range value.FindAllStringSubmatch(readTemplate(t, name), -1) {
+			// The value may be quoted with " or ' or left bare; whichever form a
+			// template uses, a /static reference in it has to be seen.
+			ref := match[1] + match[2] + match[3]
+			if !strings.Contains(ref, "/static/") {
+				continue
+			}
+			if strings.Contains(ref, "://") || strings.HasPrefix(ref, "//") {
+				continue
+			}
+			ref = basePath.ReplaceAllString(ref, "")
+			if !strings.HasPrefix(ref, "/static/") {
+				t.Errorf("%s has a /static reference this test cannot read: %q", name, match[0])
+				continue
+			}
 			found++
-			path := strings.TrimPrefix(match[1], "{{.BasePath}}")
-			path = strings.TrimPrefix(path, "/")
-			if q := strings.Index(path, "?"); q >= 0 {
+			path := strings.TrimPrefix(ref, "/")
+			if q := strings.IndexAny(path, "?#"); q >= 0 {
 				path = path[:q]
 			}
 			if _, err := staticFS.ReadFile(path); err != nil {
-				t.Errorf("%s references %s, which is not in staticFS: %v", name, match[1], err)
+				t.Errorf("%s references %s, which is not in staticFS: %v", name, ref, err)
 			}
 		}
 	}
@@ -77,39 +93,69 @@ func templateNames(t *testing.T) []string {
 	}
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".html") {
+			continue
+		}
 		names = append(names, entry.Name())
 	}
 	return names
 }
 
-// The dashboard's provider tabs build each icon from the provider key, so every
-// provider in the catalog and the two names the dashboard adds itself needs its
-// icon embedded; a missing one renders a broken tab instead of the provider's
-// mark. The catalog lists the same keys config.AvailableProviders can return.
+// The dashboard's provider tabs are the one place a provider key becomes an icon
+// file, and the template renames two of them, so the check renders the real page:
+// a rename added there, a provider with no icon, or a tab that renders no icon at
+// all all show up here.
 func TestTemplates_ProviderTabIconsExist(t *testing.T) {
 	t.Parallel()
 
-	// "both" is the multi-provider tab, drawn with all.svg, and the API
-	// integrations tab has its own mark; neither is a catalog provider.
-	icons := []string{"all", "api-integrations"}
-	for _, item := range providerCatalog() {
-		icons = append(icons, iconForTab(item.Key))
+	cfg := providerTabFixture()
+	h := NewHandler(nil, nil, nil, nil, cfg)
+	rec := httptest.NewRecorder()
+	h.Dashboard(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dashboard status = %d", rec.Code)
 	}
 
-	for _, icon := range icons {
-		if _, err := staticFS.ReadFile("static/icons/" + icon + ".svg"); err != nil {
-			t.Errorf("the dashboard tab for %s has no icon: %v", icon, err)
+	icon := regexp.MustCompile(`<img[^>]*src="[^"]*(/static/icons/[^"]*\.svg)"`)
+	icons := icon.FindAllStringSubmatch(rec.Body.String(), -1)
+	providers := cfg.AvailableProviders()
+	if len(icons) < len(providers) {
+		t.Fatalf("%d providers but only %d tab icons rendered", len(providers), len(icons))
+	}
+	for _, match := range icons {
+		path := strings.TrimPrefix(match[1], "/")
+		if _, err := staticFS.ReadFile(path); err != nil {
+			t.Errorf("the dashboard renders a tab icon for %s, which is not in staticFS: %v", match[1], err)
 		}
 	}
 }
 
-// iconForTab maps a provider key to the icon file the dashboard template draws
-// for its tab: codex shows the OpenAI mark, and every other key is its own name.
-func iconForTab(provider string) string {
-	if provider == "codex" {
-		return "openai"
+// providerTabFixture configures every provider, so the dashboard renders a tab
+// with an icon for each of them.
+func providerTabFixture() *config.Config {
+	return &config.Config{
+		AnthropicToken:         "synthetic",
+		SyntheticAPIKey:        "synthetic",
+		ZaiAPIKey:              "synthetic",
+		CopilotToken:           "synthetic",
+		CodexToken:             "synthetic",
+		AntigravityEnabled:     true,
+		MiniMaxAPIKey:          "synthetic",
+		OpenRouterAPIKey:       "synthetic",
+		MoonshotAPIKey:         "synthetic",
+		DeepSeekAPIKey:         "synthetic",
+		GeminiEnabled:          true,
+		CursorToken:            "synthetic",
+		GrokToken:              "synthetic",
+		KimiToken:              "synthetic",
+		OpenCodeGoAPIKey:       "synthetic",
+		OllamaAPIKey:           "synthetic",
+		MuseEnabled:            true,
+		CommandCodeAPIKey:      "synthetic",
+		MistralEnabled:         true,
+		AlibabaEnabled:         true,
+		ZenmuxManagementAPIKey: "synthetic-test-value",
 	}
-	return provider
 }
 
 func TestSettingsTemplate_HasWebhookChannelAndConfig(t *testing.T) {

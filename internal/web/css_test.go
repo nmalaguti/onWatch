@@ -29,7 +29,9 @@ type cssRuleText struct {
 
 // topLevelRules returns every top-level rule in file order. A rule nested in an
 // at-rule is not top-level: a check on a narrow viewport has to name the query it
-// belongs to, so it takes the query's block and reads the rule out of that.
+// belongs to, so it takes the query's block and reads the rule out of that. It
+// does not understand quoted strings or parentheses, which the sheets here do not
+// need (a brace inside a value or a url() would need a real parser).
 func topLevelRules(t *testing.T, css string) []cssRuleText {
 	t.Helper()
 	var rules []cssRuleText
@@ -381,8 +383,9 @@ func assertIconMask(t *testing.T, rule, provider string) {
 
 // Every icon a stylesheet masks has to be embedded: a renamed file would leave
 // the rule painting nothing, and neither the dashboard nor the popover would say
-// why. The floor is what the two sheets carry today, so a quoting change that
-// stops the pattern matching cannot turn this into a pass that checks nothing.
+// why. A ?query or #fragment is dropped the way the template check drops ?v=. The
+// floor is what the two sheets carry today, so a quoting change that stops the
+// pattern matching cannot turn this into a pass that checks nothing.
 func TestCSS_StaticURLsExist(t *testing.T) {
 	t.Parallel()
 
@@ -393,13 +396,17 @@ func TestCSS_StaticURLsExist(t *testing.T) {
 			found++
 			path := strings.TrimPrefix(match[1], "{{.BasePath}}")
 			path = strings.TrimPrefix(path, "/")
+			if q := strings.IndexAny(path, "?#"); q >= 0 {
+				path = path[:q]
+			}
 			if _, err := staticFS.ReadFile(path); err != nil {
 				t.Errorf("%s references %s, which is not in staticFS: %v", name, match[1], err)
 			}
 		}
 	}
-	// menubar.css masks each of the 19 provider icons twice, once for the
-	// prefixed property and once for the standard one.
+	// The floor is the number of urls these two sheets carry today. Each icon the
+	// popover masks is declared twice, once for the prefixed property and once for
+	// the standard one.
 	if found < 38 {
 		t.Errorf("only %d /static urls found in the stylesheets, want at least 38", found)
 	}
