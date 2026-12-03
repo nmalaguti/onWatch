@@ -62,6 +62,19 @@ export async function mountMenubar({ data } = {}) {
   return { ...legacy };
 }
 
+// seedSnapshotCache leaves a stored snapshot cache entry behind, one the page's
+// own writer would refuse: a corrupt shape, or a version an older build wrote.
+// It writes a valid entry with the page's writer first, then swaps in the
+// snapshot, so the key and the cache version stay the page's own and a change
+// to either does not have to be repeated in the tests.
+export function seedSnapshotCache(writeCachedSnapshot, snapshot, { version } = {}) {
+  writeCachedSnapshot({ providers: [] });
+  const key = localStorage.key(0);
+  const entry = JSON.parse(localStorage.getItem(key));
+  localStorage.setItem(key, JSON.stringify({ ...entry, version: version ?? entry.version, snapshot }));
+  return key;
+}
+
 // resetMenubar puts the page back after each test: the state it loaded with, the
 // page's own nodes and an empty body, the theme applyTheme set on the document,
 // and no stub or mock left behind. The mounted nodes stay - legacy.js holds

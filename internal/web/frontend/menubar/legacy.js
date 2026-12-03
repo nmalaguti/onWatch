@@ -2535,14 +2535,21 @@ export {
     init,
     ageLabelFromTimestamp,
     applyTheme,
+    loadSnapshot,
+    menubarFetch,
     providerAgeLabel,
+    providerHeaderMarkup,
     providerStaleFromAttributes,
     providerStaleNow,
+    readCachedSnapshot,
     renderStandardCard,
     reportPreferredHeight,
+    requestFreshSnapshot,
+    restoreCachedSnapshot,
     staleTooltipText,
     standardHeaderMarkup,
     state,
     updateAgeLabels,
-    updateHeader
+    updateHeader,
+    writeCachedSnapshot
 };
