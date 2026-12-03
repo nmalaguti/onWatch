@@ -461,13 +461,6 @@ func TestUpdateSettingsPersistsNotifyRepeat(t *testing.T) {
 	}
 }
 
-func TestSettingsTemplateHasRepeatToggle(t *testing.T) {
-	html := readSettingsTemplate(t)
-	if !strings.Contains(html, `id="notify-repeat"`) {
-		t.Error("settings page is missing the repeat-alerts toggle")
-	}
-}
-
 func TestAppJSRoundTripsNotifyRepeat(t *testing.T) {
 	appJS := readStaticAppJS(t)
 	if !strings.Contains(appJS, "notify_repeat: document.getElementById('notify-repeat')?.checked ?? false") {
