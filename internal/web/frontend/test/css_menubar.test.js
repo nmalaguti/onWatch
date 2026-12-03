@@ -1,79 +1,107 @@
-// The popover's stylesheet: the attention ring, its theme variables and the
-// provider icon masks. Read with postcss (see ./css.js), so a commented-out
-// declaration cannot satisfy a check and a rule inside an @media block is not
-// mistaken for its top-level one. Every check reads all the rules for a selector,
-// so a later duplicate cannot hide behind the first one.
+// The popover's stylesheet, checked through happy-dom's computed style: the
+// attention ring's themed colours and the severity fill it must not replace are
+// what a rule resolves to, not what its text says. The sheets are mounted by
+// ./css.js; each element is created fresh after the theme is set, because
+// happy-dom keeps the first computed style it gave an element.
 import { describe, expect, it } from 'vitest';
 
-import { declarations, loadStylesheet, rules, urlPath, urlTargets, winning } from './css.js';
+import { mountStylesheet, stylesheetText, theme, urlPath, urlTargets, withoutComments } from './css.js';
 
-const menubar = loadStylesheet('menubar.css');
+mountStylesheet('menubar.css');
 
-// A theme variable counts only when some rule for that root sets it to something:
-// "--attention: ;" removes nothing a rule reading it could use.
-const defines = (matched, variable) =>
-  matched.some((rule) => (declarations(rule).get(variable) ?? '').trim() !== '');
+// An element painted by the mounted stylesheet, created after the theme is set.
+const element = (className) => {
+  const el = document.createElement('span');
+  el.className = className;
+  document.body.append(el);
+  return el;
+};
+
+const computed = (className, property) => getComputedStyle(element(className)).getPropertyValue(property);
+
+const themedValue = (property) =>
+  getComputedStyle(document.documentElement).getPropertyValue(property).trim();
 
 describe('the menubar attention dot', () => {
-  // The attention dot and the tooltip must be defined for both themes: the
-  // variables the rules read have to exist under the default (dark) root and
-  // under the light override, and the tooltip needs a light-surface shadow.
-  it('covers both themes', () => {
-    const dark = rules(menubar, ':root');
-    const light = rules(menubar, ':root[data-theme="light"]');
+  // A paused account at 100% still reads red: attention is a ring, never a
+  // background of its own.
+  it('keeps the severity fill', () => {
+    theme('dark');
 
-    expect(dark).not.toHaveLength(0);
-    expect(light).not.toHaveLength(0);
-    for (const variable of ['--attention', '--attention-halo']) {
-      expect(defines(dark, variable), `dark theme is missing ${variable}`).toBe(true);
-      expect(defines(light, variable), `light theme is missing ${variable}`).toBe(true);
-    }
+    const attention = computed('provider-status-dot status-critical status-attention', 'background-color');
+    const severity = computed('provider-status-dot status-critical', 'background-color');
 
-    // The rules that read those variables have to exist, and the tooltip needs
-    // its own light-theme override.
-    expect(rules(menubar, '.provider-status-dot.status-attention')).not.toHaveLength(0);
-    expect(rules(menubar, '.provider-status-tip')).not.toHaveLength(0);
-    expect(rules(menubar, ':root[data-theme="light"] .provider-status-tip')).not.toHaveLength(0);
+    expect(severity).not.toBe('');
+    expect(severity).not.toBe('transparent');
+    expect(attention).toBe(severity);
   });
 
-  // A paused account at 100% still reads red: attention is a ring, never a
-  // background of its own, in any rule for it. The markup side of this (which
-  // classes a card's dot gets) is covered by the other menubar tests.
-  it('keeps the severity fill and adds a themed ring', () => {
-    const attention = rules(menubar, '.provider-status-dot.status-attention');
+  // The ring has to be themed: the same rule reads --attention and
+  // --attention-halo, and each theme defines them differently. A theme that
+  // stops defining one inherits the other theme's value, so "defined" alone is
+  // not enough: the two themes' values have to differ, or the dot keeps the
+  // wrong amber on that surface.
+  it.each(['dark', 'light'])('rings the dot with the %s theme colours', (name) => {
+    const other = name === 'dark' ? 'light' : 'dark';
 
-    expect(attention).not.toHaveLength(0);
-    expect(
-      attention.some(
-        (rule) => declarations(rule).has('background') || declarations(rule).has('background-color'),
-      ),
-      'the attention rule must not override the severity background',
-    ).toBe(false);
+    theme(name);
+    const attention = themedValue('--attention');
+    const halo = themedValue('--attention-halo');
+    theme(other);
+    const otherAttention = themedValue('--attention');
+    const otherHalo = themedValue('--attention-halo');
 
-    const ring = winning(attention, 'box-shadow');
-    expect(ring).toBeDefined();
-    expect(ring).toContain('var(--attention)');
-    expect(ring).toContain('var(--attention-halo)');
+    expect(attention).not.toBe('');
+    expect(halo).not.toBe('');
+    expect(attention).not.toBe(otherAttention);
+    expect(halo).not.toBe(otherHalo);
+
+    theme(name);
+    const ring = computed('provider-status-dot status-critical status-attention', 'box-shadow');
+    expect(ring).toContain(attention);
+    expect(ring).toContain(halo);
+  });
+
+  // The tooltip carries a shadow on the dark surface and a lighter one on the
+  // light surface; a tooltip with both themes' rules pointing nowhere would read
+  // the same in each.
+  it('shadows the tooltip differently in each theme', () => {
+    theme('dark');
+    const dark = computed('provider-status-tip', 'box-shadow');
+    theme('light');
+    const light = computed('provider-status-tip', 'box-shadow');
+
+    expect(dark).not.toBe('');
+    expect(light).not.toBe('');
+    expect(dark).not.toBe(light);
   });
 });
 
+// happy-dom does not resolve the prefixed property at all (it comes back empty),
+// so the WebKit copy is read from the sheet's text; WKWebView is the macOS
+// popover's engine and sees only -webkit-mask-image.
+const prefixedMaskTargets = (selector) => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rule = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`, 'm').exec(
+    withoutComments(stylesheetText('menubar.css')),
+  );
+  if (!rule) return [];
+  return [...rule[1].matchAll(/-webkit-mask-image\s*:\s*([^;]+);/g)].flatMap((match) =>
+    urlTargets(match[1]).map(urlPath),
+  );
+};
+
 describe('the provider icon masks', () => {
   // The popover icon map falls through to the OpenAI mark for unknown providers,
-  // so each of these needs its own. Both declarations are checked: WebKit needs
-  // the prefixed property, and Firefox has no idea what it is. The target is
-  // read the way the other stylesheet checks read one, so its quoting and a cache
-  // buster on it do not matter, only the file it names.
+  // so each of these needs its own, in both declarations.
   it.each([
     ['.provider-icon-zenmux', 'zenmux'],
     ['.provider-icon-commandcode', 'commandcode'],
   ])('points %s at its own icon', (selector, provider) => {
-    const mask = rules(menubar, selector);
+    theme('dark');
+    const standard = urlTargets(computed(selector.slice(1), 'mask-image')).map(urlPath);
 
-    expect(mask).not.toHaveLength(0);
-    for (const property of ['-webkit-mask-image', 'mask-image']) {
-      expect(urlTargets(winning(mask, property)).map(urlPath), `${property} of ${selector}`).toEqual([
-        `/static/icons/${provider}.svg`,
-      ]);
-    }
+    expect(standard).toEqual([`/static/icons/${provider}.svg`]);
+    expect(prefixedMaskTargets(selector)).toEqual([`/static/icons/${provider}.svg`]);
   });
 });

@@ -1,21 +1,19 @@
 // Every file the stylesheets point at has to be embedded: a renamed icon leaves
-// the rule painting nothing, and neither page would say why. Read with postcss
-// (see ./css.js), so a url() inside a comment or a string is not counted.
+// the rule painting nothing, and neither page would say why. The sheets are read
+// as text with the comments stripped (see ./css.js), because happy-dom cannot
+// answer whether a file exists.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { loadStylesheet, urlPath, urls } from './css.js';
+import { stylesheetText, urlPath, urlTargets, withoutComments } from './css.js';
 
 // The embedded tree as the stylesheets name it from their own folder.
 const webDir = join(import.meta.dirname, '..', '..');
 
-// The file a target names, whatever its quoting, cache buster or BasePath prefix.
-const filePath = (target) => join(webDir, urlPath(target).replace(/^\//, ''));
-
 const staticRefs = ['style.css', 'menubar.css'].flatMap((name) =>
-  urls(loadStylesheet(name))
+  urlTargets(withoutComments(stylesheetText(name)))
     .map(urlPath)
     .filter((url) => url.startsWith('/static/'))
     .map((url) => ({ name, url })),
@@ -24,7 +22,7 @@ const staticRefs = ['style.css', 'menubar.css'].flatMap((name) =>
 describe('the stylesheet references', () => {
   it('all point at embedded files', () => {
     for (const { name, url } of staticRefs) {
-      expect(existsSync(filePath(url)), `${name} references ${url}`).toBe(true);
+      expect(existsSync(join(webDir, url.replace(/^\//, ''))), `${name} references ${url}`).toBe(true);
     }
   });
 
