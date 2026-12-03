@@ -8,7 +8,7 @@
 // a refetch, and nothing else covers that it is wired to the helper.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { addElement, resetDashboard, State, stubFetch } from './dashboard.js';
+import { addElement, resetDashboard, stubFetch } from './dashboard.js';
 import { useTimezone } from './timezone.js';
 
 await import('../../static/peak-hours.js');
@@ -17,13 +17,7 @@ const { renderBalanceCards, renderProviderKPIHTML, startAutoRefresh } = globalTh
 
 useTimezone('America/Los_Angeles');
 
-afterEach(() => {
-  // The page's own intervals: useRealTimers drops the fake clock anyway, but
-  // clearing them first keeps the ticker out of the next test either way.
-  clearInterval(State.peakTickInterval);
-  clearInterval(State.refreshInterval);
-  resetDashboard();
-});
+afterEach(resetDashboard);
 
 function freezeAt(iso) {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -132,7 +126,9 @@ describe('the 30 second peak ticker', () => {
     // Cross a window edge before starting: the ticker has not run, so only the
     // refresh on start can rewrite the chip.
     vi.setSystemTime(new Date('2026-10-22T10:00:00Z'));
+    const tooltips = vi.spyOn(window.OnWatchPeak, 'initPeakChipTooltips');
     startAutoRefresh();
+    expect(tooltips).toHaveBeenCalledTimes(1);
     expect(label.textContent).toBe('Off-peak till 15h');
     expect(label.classList.contains('promo-offpeak')).toBe(true);
 
