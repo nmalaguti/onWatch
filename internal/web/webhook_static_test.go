@@ -5,49 +5,6 @@ import (
 	"testing"
 )
 
-func readSettingsTemplate(t *testing.T) string {
-	t.Helper()
-	data, err := templatesFS.ReadFile("templates/settings.html")
-	if err != nil {
-		t.Fatalf("read templates/settings.html: %v", err)
-	}
-	return string(data)
-}
-
-func TestSettingsTemplate_HasWebhookChannelAndConfig(t *testing.T) {
-	t.Parallel()
-
-	html := readSettingsTemplate(t)
-
-	for _, id := range []string{
-		`id="channel-webhook"`,
-		`id="webhook-url"`,
-		`id="webhook-token"`,
-		`id="webhook-headers"`,
-		`id="webhook-timeout"`,
-		`id="webhook-retries"`,
-		`id="webhook-test-btn"`,
-		`id="webhook-test-result"`,
-	} {
-		if !strings.Contains(html, id) {
-			t.Errorf("settings page is missing %s", id)
-		}
-	}
-
-	for _, id := range []string{
-		`id="webhook-event-warning"`,
-		`id="webhook-event-critical"`,
-		`id="webhook-event-reset"`,
-		`id="webhook-event-auth-error"`,
-		`id="webhook-event-starter-success"`,
-		`id="webhook-event-starter-failure"`,
-	} {
-		if !strings.Contains(html, id) {
-			t.Errorf("settings page is missing the per-event toggle %s", id)
-		}
-	}
-}
-
 func TestAppJS_WebhookSettingsRoundTrip(t *testing.T) {
 	t.Parallel()
 

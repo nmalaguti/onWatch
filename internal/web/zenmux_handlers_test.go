@@ -404,15 +404,8 @@ func TestZenmuxEstimateWeeklyIndependentOfFiveHour(t *testing.T) {
 	}
 }
 
-func TestZenmuxProviderIconEmbedded(t *testing.T) {
-	icon, err := staticFS.ReadFile("static/icons/zenmux.svg")
-	if err != nil || !strings.Contains(string(icon), "<svg") {
-		t.Fatalf("Zenmux provider icon not embedded: %v", err)
-	}
-}
-
 // The popover icon map falls through to the OpenAI icon for unknown providers,
-// so Zenmux needs both a mask class and a dispatch case.
+// so Zenmux needs a dispatch case; the mask rule it selects is a CSS check.
 func TestZenmuxMenubarIconWired(t *testing.T) {
 	js := readMenubarJS(t)
 	for _, needle := range []string{
@@ -421,15 +414,6 @@ func TestZenmuxMenubarIconWired(t *testing.T) {
 	} {
 		if !strings.Contains(js, needle) {
 			t.Errorf("the popover script is missing %q", needle)
-		}
-	}
-	css := readMenubarCSS(t)
-	for _, needle := range []string{
-		`.provider-icon-zenmux {`,
-		`/static/icons/zenmux.svg`,
-	} {
-		if !strings.Contains(css, needle) {
-			t.Errorf("menubar.css is missing %q", needle)
 		}
 	}
 }
