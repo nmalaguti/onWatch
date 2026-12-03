@@ -1,54 +1,15 @@
 // The settings page's init: it fills the timezone select from the saved settings,
 // and it wires the password form before the loads that fill that select resolve,
 // so a save clicked during a slow load is not lost. Both are behaviours of
-// initSettingsPage, which is why they share this file's mounted page.
+// initSettingsPage, driven on the shared mount in ./settings.js.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { resetDashboard } from './dashboard.js';
+import { answer, mountSettingsPage, stubSettingsAPI } from './settings.js';
 import { useTimezone } from './timezone.js';
 
 useTimezone('America/Los_Angeles');
 
 const { initSettingsPage } = globalThis;
-
-// The ids initSettingsPage reaches that decide the behaviour under test. The
-// rest of templates/settings.html is left out on purpose: each setup function
-// for a panel returns as soon as its element is missing, so the providers,
-// SMTP, webhook, push, override and threshold panels change nothing here. The
-// menubar tab and panel are kept because they make the first await wait on a
-// real request, which is what the password timing test needs.
-function mountSettingsPage() {
-  const page = document.createElement('div');
-  page.className = 'settings-page';
-  page.innerHTML = `
-    <button class="settings-tab" data-tab="menubar" role="tab" aria-selected="false" hidden>Menubar</button>
-    <div id="panel-menubar" hidden></div>
-    <select id="settings-timezone"><option value="">Browser Default</option></select>
-    <span id="settings-timezone-hint"></span>
-    <input type="password" id="settings-current-password">
-    <input type="password" id="settings-new-password">
-    <input type="password" id="settings-confirm-password">
-    <button id="password-save-btn" type="button">Update Password</button>
-    <div id="settings-password-feedback" hidden></div>
-  `;
-  document.body.append(page);
-  return page;
-}
-
-// The capabilities answer keeps the page off the menubar path (only darwin has
-// one), so the menubar settings loads add no further elements or requests.
-const ANSWERS = { '/api/capabilities': { platform: 'linux' } };
-
-function answer(url, body) {
-  return { ok: true, status: 200, json: async () => body ?? ANSWERS[url] ?? {} };
-}
-
-function stubSettingsAPI(settings) {
-  const answers = { ...ANSWERS, '/api/settings': settings };
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url) => answer(url, answers[url])),
-  );
-}
 
 beforeEach(() => {
   // The password feedback hides itself on a 5 s timer; a fake one keeps it from

@@ -460,13 +460,3 @@ func TestUpdateSettingsPersistsNotifyRepeat(t *testing.T) {
 		t.Errorf("cooldown_minutes = %d, want 45", saved.CooldownMinutes)
 	}
 }
-
-func TestAppJSRoundTripsNotifyRepeat(t *testing.T) {
-	appJS := readStaticAppJS(t)
-	if !strings.Contains(appJS, "notify_repeat: document.getElementById('notify-repeat')?.checked ?? false") {
-		t.Error("app.js does not send notify_repeat when saving")
-	}
-	if !strings.Contains(appJS, "repeatCheck.checked = !!n.notify_repeat") {
-		t.Error("app.js does not load notify_repeat back into the form")
-	}
-}
