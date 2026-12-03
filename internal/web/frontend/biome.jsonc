@@ -39,7 +39,11 @@
     }
   },
 
-  "plugins": ["./plugins/no-bare-to-locale-time-string.grit", "./plugins/init-timezone-badge-async.grit"],
+  "plugins": [
+    "./plugins/no-bare-to-locale-time-string.grit",
+    "./plugins/init-timezone-badge-async.grit",
+    "./plugins/init-timezone-badge-awaited.grit"
+  ],
 
   "overrides": [
     {
