@@ -10,8 +10,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { addElement, resetDashboard } from './dashboard.js';
+import { useTimezone } from './timezone.js';
 
 await import('../../static/peak-hours.js');
+
+// The schedule is UTC; a zone west of UTC is where the UTC accessors earn their
+// keep.
+useTimezone('America/Los_Angeles');
 
 const { renderBalanceCards } = globalThis;
 const peak = window.OnWatchPeak;
@@ -124,6 +129,14 @@ describe('the weekend', () => {
       remainingMs: 61 * MINUTE,
       why: 'Sunday 23:59 is a minute from the next window',
     },
+    {
+      // In a zone west of UTC the local date here is still October: mixing it
+      // with the UTC month would start the scan a month away.
+      at: '2026-11-01T00:00:00Z',
+      until: '2026-11-02T01:00:00.000Z',
+      remainingMs: 25 * HOUR,
+      why: 'a Sunday at a month boundary waits for Monday 01:00',
+    },
   ])('$why ($at)', ({ at, until, remainingMs }) => {
     const state = peak.peakStateAt(freezeAt(at));
 
@@ -217,12 +230,20 @@ describe('the chip', () => {
     expect(peak.peakChipMarkup(null)).toBe('');
   });
 
-  it('escapes the tooltip into the attribute', () => {
+  it('escapes the tooltip and the provider into the attributes', () => {
     freezeAt('2026-10-22T07:50:00Z');
-    const markup = peak.peakChipMarkup({ provider: 'x', pricing: '"quoted"' });
+    const meta = { provider: 'x"y', pricing: '"quoted" \'a\' <b> & co' };
+    const markup = peak.peakChipMarkup(meta);
 
+    // The parser hands back the original provider, and the raw markup never
+    // carries the quote that would end the attribute early.
+    expect(renderChip(meta).dataset.peakProvider).toBe('x"y');
+    expect(markup).not.toContain('x"y');
     expect(markup).toContain('&quot;quoted&quot;');
     expect(markup).not.toContain('"quoted"');
+    expect(markup).toContain('&#39;a&#39;');
+    expect(markup).toContain('&lt;b&gt;');
+    expect(markup).toContain('&amp; co');
   });
 });
 
