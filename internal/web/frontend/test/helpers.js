@@ -1,6 +1,4 @@
-// Helpers both pages' tests use. They live here rather than in one of the page
-// helpers because importing a page helper evaluates that page's script, which a
-// test of the other page must not do.
+// Shared helpers
 import { vi } from 'vitest';
 
 // A failed fetch warns on purpose; silencing it keeps the run readable. A test
