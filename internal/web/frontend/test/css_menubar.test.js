@@ -1,12 +1,18 @@
 // The popover's stylesheet: the attention ring, its theme variables and the
 // provider icon masks. Read with postcss (see ./css.js), so a commented-out
 // declaration cannot satisfy a check and a rule inside an @media block is not
-// mistaken for its top-level one.
+// mistaken for its top-level one. Every check reads all the rules for a selector,
+// so a later duplicate cannot hide behind the first one.
 import { describe, expect, it } from 'vitest';
 
-import { declarations, loadStylesheet, rules, winning } from './css.js';
+import { declarations, loadStylesheet, rules, urlPath, urlTargets, winning } from './css.js';
 
 const menubar = loadStylesheet('menubar.css');
+
+// A theme variable counts only when some rule for that root sets it to something:
+// "--attention: ;" removes nothing a rule reading it could use.
+const defines = (matched, variable) =>
+  matched.some((rule) => (declarations(rule).get(variable) ?? '').trim() !== '');
 
 describe('the menubar attention dot', () => {
   // The attention dot and the tooltip must be defined for both themes: the
@@ -19,8 +25,8 @@ describe('the menubar attention dot', () => {
     expect(dark).not.toHaveLength(0);
     expect(light).not.toHaveLength(0);
     for (const variable of ['--attention', '--attention-halo']) {
-      expect(declarations(dark[0]).has(variable), `dark theme is missing ${variable}`).toBe(true);
-      expect(declarations(light[0]).has(variable), `light theme is missing ${variable}`).toBe(true);
+      expect(defines(dark, variable), `dark theme is missing ${variable}`).toBe(true);
+      expect(defines(light, variable), `light theme is missing ${variable}`).toBe(true);
     }
 
     // The rules that read those variables have to exist, and the tooltip needs
@@ -31,33 +37,43 @@ describe('the menubar attention dot', () => {
   });
 
   // A paused account at 100% still reads red: attention is a ring, never a
-  // background of its own. The markup side of this (which classes a card's dot
-  // gets) is covered by the other menubar tests.
+  // background of its own, in any rule for it. The markup side of this (which
+  // classes a card's dot gets) is covered by the other menubar tests.
   it('keeps the severity fill and adds a themed ring', () => {
-    const [rule] = rules(menubar, '.provider-status-dot.status-attention');
+    const attention = rules(menubar, '.provider-status-dot.status-attention');
 
-    expect(rule).toBeDefined();
-    const declared = declarations(rule);
-    expect(declared.has('background')).toBe(false);
-    expect(declared.get('box-shadow')).toBeDefined();
-    expect(declared.get('box-shadow')).toContain('var(--attention)');
-    expect(declared.get('box-shadow')).toContain('var(--attention-halo)');
+    expect(attention).not.toHaveLength(0);
+    expect(
+      attention.some(
+        (rule) => declarations(rule).has('background') || declarations(rule).has('background-color'),
+      ),
+      'the attention rule must not override the severity background',
+    ).toBe(false);
+
+    const ring = winning(attention, 'box-shadow');
+    expect(ring).toBeDefined();
+    expect(ring).toContain('var(--attention)');
+    expect(ring).toContain('var(--attention-halo)');
   });
 });
 
 describe('the provider icon masks', () => {
   // The popover icon map falls through to the OpenAI mark for unknown providers,
   // so each of these needs its own. Both declarations are checked: WebKit needs
-  // the prefixed property, and Firefox has no idea what it is.
+  // the prefixed property, and Firefox has no idea what it is. The target is
+  // read the way the other stylesheet checks read one, so its quoting and a cache
+  // buster on it do not matter, only the file it names.
   it.each([
     ['.provider-icon-zenmux', 'zenmux'],
     ['.provider-icon-commandcode', 'commandcode'],
   ])('points %s at its own icon', (selector, provider) => {
-    const [rule] = rules(menubar, selector);
+    const mask = rules(menubar, selector);
 
-    expect(rule).toBeDefined();
+    expect(mask).not.toHaveLength(0);
     for (const property of ['-webkit-mask-image', 'mask-image']) {
-      expect(winning([rule], property)).toBe(`url("/static/icons/${provider}.svg")`);
+      expect(urlTargets(winning(mask, property)).map(urlPath), `${property} of ${selector}`).toEqual([
+        `/static/icons/${provider}.svg`,
+      ]);
     }
   });
 });

@@ -6,16 +6,17 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { loadStylesheet, urls } from './css.js';
+import { loadStylesheet, urlPath, urls } from './css.js';
 
 // The embedded tree as the stylesheets name it from their own folder.
 const webDir = join(import.meta.dirname, '..', '..');
 
-// A ?query or #fragment is a cache buster, not part of the filename.
-const filePath = (url) => join(webDir, url.replace(/^\//, '').split(/[?#]/)[0]);
+// The file a target names, whatever its quoting, cache buster or BasePath prefix.
+const filePath = (target) => join(webDir, urlPath(target).replace(/^\//, ''));
 
 const staticRefs = ['style.css', 'menubar.css'].flatMap((name) =>
   urls(loadStylesheet(name))
+    .map(urlPath)
     .filter((url) => url.startsWith('/static/'))
     .map((url) => ({ name, url })),
 );

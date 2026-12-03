@@ -11,6 +11,16 @@ import { loadStylesheet, mediaRules, rules, winning } from './css.js';
 
 const style = loadStylesheet('style.css');
 
+// A row stacks its children when the direction starts with "column" — column or
+// column-reverse — and flex-flow sets the same thing in one declaration.
+const expectNoColumn = (matched) => {
+  const direction = winning(matched, 'flex-direction');
+  if (direction !== undefined) expect(direction).not.toMatch(/^column/);
+
+  const flow = winning(matched, 'flex-flow');
+  if (flow !== undefined) expect(flow).not.toMatch(/\bcolumn\b/);
+};
+
 // The one check here that is not about the stylesheet: the short webhook event and
 // notification options have to carry the compact variant's classes.
 const settingsPage = readFileSync(
@@ -26,13 +36,13 @@ describe('the dashboard tab order', () => {
 
     expect(winning(row, 'display')).toBe('grid');
     expect(winning(row, 'grid-template-columns')).toBeDefined();
-    expect(winning(rules(style, '.dashboard-tab-order-fields'), 'flex-direction')).not.toBe('column');
+    expectNoColumn(rules(style, '.dashboard-tab-order-fields'));
   });
 
   // Stacking the two reorder arrows vertically forces the row taller than its
   // text content needs.
   it('keeps the reorder arrows side by side', () => {
-    expect(winning(rules(style, '.dashboard-tab-order-move'), 'flex-direction')).not.toBe('column');
+    expectNoColumn(rules(style, '.dashboard-tab-order-move'));
   });
 
   // The grid only makes sense while there is room for it; narrow viewports must

@@ -22,13 +22,15 @@ export function rules(root, selector) {
 }
 
 // mediaRules returns the rules for the selector inside every @media block whose
-// params match exactly, whitespace aside: one width is used by more than one
-// section, and "@media (max-width: 720px) and (...)" is a different query.
+// params name the same query, whitespace and the colon's spacing aside: one width
+// is used by more than one section, and "@media (max-width: 720px) and (...)" is a
+// different query.
 export function mediaRules(root, params, selector) {
-  const want = normalise(params);
+  const want = normaliseParams(params);
   const found = [];
   for (const node of root.nodes ?? []) {
-    if (node.type !== 'atrule' || node.name !== 'media' || normalise(node.params) !== want) continue;
+    if (node.type !== 'atrule' || node.name.toLowerCase() !== 'media') continue;
+    if (normaliseParams(node.params) !== want) continue;
     for (const inner of node.nodes ?? []) {
       if (inner.type === 'rule' && inner.selectors.includes(selector)) found.push(inner);
     }
@@ -36,9 +38,11 @@ export function mediaRules(root, params, selector) {
   return found;
 }
 
-// winning returns the value that wins for the matched rules: the last declaration
-// of the property across them in source order, which is what the cascade does
-// within one selector. undefined when none of them sets it.
+// winning returns the last declaration of the property among the top-level rules
+// for the selector, in source order, so a later rule that overrides an earlier one
+// is what the checks see. It is not a cascade: !important, specificity and rules
+// inside at-rules are ignored, which is enough because these stylesheets do not
+// use them to set the properties checked here.
 export function winning(matched, property) {
   let value;
   for (const rule of matched) {
@@ -64,18 +68,34 @@ export function declarations(rule) {
 // has already stripped the comments out of.
 export function urls(root) {
   const found = [];
-  root.walkDecls((decl) => {
-    for (const match of decl.value.matchAll(URL_REF)) {
-      found.push(match[1] ?? match[2] ?? match[3]);
-    }
-  });
+  root.walkDecls((decl) => found.push(...urlTargets(decl.value)));
   return found;
+}
+
+// urlTargets returns the url(...) targets in one declaration value. Quoted with
+// " or ', or unquoted, all read the same: how the stylesheet spells it is not
+// what a check is about. undefined (a property no rule sets) has no targets.
+export function urlTargets(value) {
+  return [...(value ?? '').matchAll(URL_REF)].map((match) => match[1] ?? match[2] ?? match[3]);
+}
+
+// urlPath returns the file a url(...) target names. A ?query or #fragment is a
+// cache buster rather than part of the filename, and the stylesheets are not
+// templated, but a target may still be written with the Go template's BasePath
+// prefix in front of it.
+export function urlPath(target) {
+  return target.replace(/^\{\{\s*\$?\.BasePath\s*\}\}/, '').split(/[?#]/)[0];
 }
 
 // Comments are nodes of their own in postcss, so a rule's selectors and a
 // declaration's value never carry one.
 const URL_REF = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]+))\s*\)/g;
 
-function normalise(text) {
-  return text.replace(/\s+/g, ' ').trim();
+// The colon's spacing is not part of a media query: "(max-width:720px)" asks for
+// the same viewport as "(max-width: 720px)".
+function normaliseParams(params) {
+  return params
+    .replace(/\s*:\s*/g, ': ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
