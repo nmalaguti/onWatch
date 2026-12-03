@@ -226,6 +226,7 @@
     renderOverviewTable,
     renderProviderKPIHTML,
     setupZenmuxUsage,
+    startAutoRefresh,
     windowQuotaSampleHTML,
     zenmuxCardsHTML,
     zenmuxEndpointRowsHTML,
