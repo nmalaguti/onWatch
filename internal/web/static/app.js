@@ -223,6 +223,7 @@
     closeModal,
     closeProviderSettingsModal,
     fetchCodexUsage,
+    fetchCurrent,
     fetchHistory,
     hideDetailModal,
     initNotificationCenter,

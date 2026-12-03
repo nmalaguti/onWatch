@@ -253,6 +253,7 @@ Object.assign(globalThis, {
   closeModal,
   closeProviderSettingsModal,
   fetchCodexUsage,
+  fetchCurrent,
   fetchHistory,
   hideDetailModal,
   initNotificationCenter,

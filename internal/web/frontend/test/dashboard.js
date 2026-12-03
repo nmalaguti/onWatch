@@ -12,7 +12,7 @@ import { vi } from 'vitest';
 // legacy.js), which exist once this import resolves.
 await import('../legacy.js');
 
-export const { State, chartStaleMark, fetchHistory, markHistoryFailureStale } = globalThis;
+export const { fetchCurrent, State, chartStaleMark, fetchHistory, markHistoryFailureStale } = globalThis;
 
 // State is one object for the life of the file, so a test that writes to it would
 // leave the next one order-dependent: snapshot it as the script loaded it and put
@@ -31,6 +31,25 @@ export function resetDashboard() {
 }
 
 export { quietWarnings, stubFetch } from './helpers.js';
+
+// stubCurrentAPI hands the page's /api/current whatever payload answer() sets,
+// so a test can walk fetchCurrent through a sequence of API answers.
+// fetchCurrent draws in a requestAnimationFrame, which happy-dom runs as a
+// macrotask, so answer() also waits for one frame of its own: the draw has
+// landed when it returns. These tests fake only Date, never the frame.
+export function stubCurrentAPI() {
+  let payload = null;
+  const mock = vi.fn(async () => ({ ok: true, status: 200, json: async () => payload }));
+  vi.stubGlobal('fetch', mock);
+  return {
+    mock,
+    async answer(next) {
+      payload = next;
+      await fetchCurrent();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    },
+  };
+}
 
 // addElement puts an element the dashboard looks up by id into the page: which
 // provider tab it thinks it is on comes from the quota grid (getCurrentProvider),
