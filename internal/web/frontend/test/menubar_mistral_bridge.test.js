@@ -21,7 +21,14 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 
-afterEach(resetMenubar);
+afterEach(() => {
+  // The popover closes between tests. The file mounts the controller once, and
+  // its retry watch is a timer id on that instance: resetMenubar discards the
+  // fake clock, which would leave the id set and the next test's watch refusing
+  // to arm.
+  window.dispatchEvent(new Event('pagehide'));
+  resetMenubar();
+});
 
 // stubPageFetch records every request and answers both endpoints, so a test
 // counts the snapshot fetches the page made.

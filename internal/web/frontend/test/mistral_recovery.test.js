@@ -242,11 +242,44 @@ describe('granting browser access', () => {
     const { recovery } = newRecovery({ grant: aGrantRequest() });
     recovery.markup({ reason: 'browser_access_denied', canRetry: true }, 'reconnect');
     recovery.requestGrant();
-    recovery.grantResult('retrying');
-    // The popover closes; the native host then replays the completion.
-    recovery.hide();
 
     recovery.grantResult('retrying');
+    // The completion starts the watch, or there would be nothing to resume.
+    expect(vi.getTimerCount()).toBe(1);
+
+    // The popover closes; the native host then replays the completion.
+    recovery.hide();
+    expect(vi.getTimerCount()).toBe(0);
+
+    recovery.grantResult('retrying');
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('releases the page when the native side reports retrying', async () => {
+    const { recovery } = newRecovery({ grant: aGrantRequest() });
+    recovery.markup({ reason: 'browser_access_denied', canRetry: true }, 'reconnect');
+    recovery.requestGrant();
+    const requests = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        requests.push(String(url));
+        return { status: 202 };
+      }),
+    );
+
+    recovery.grantResult('retrying');
+
+    const card = renderMarkup(recovery, { reason: 'browser_access_denied', canRetry: true });
+    expect(retryButton(card).hasAttribute('disabled')).toBe(false);
+    expect(card.textContent).not.toContain('Waiting for browser access');
+
+    // The page is no longer waiting on the picker, so the button works again.
+    await recovery.retry();
+    expect(requests).toEqual([ENDPOINT]);
+
+    recovery.dispose();
 
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -260,13 +293,16 @@ describe('granting browser access', () => {
     expect(card.textContent).toContain('Browser access is still unavailable');
   });
 
-  it('reports a retry that could not start', () => {
+  it('reports a retry that could not start and points at the retry button', () => {
     const { recovery } = newRecovery({ grant: aGrantRequest() });
 
     recovery.grantResult('retry_failed');
 
     const card = renderMarkup(recovery, { reason: 'browser_access_denied', canRetry: true });
-    expect(card.textContent).toContain('Could not start the retry');
+    // The feedback element, not the card: the button's own label says it too.
+    const feedback = card.querySelector('[role="status"]');
+    expect(feedback.textContent).toContain('Could not start the retry');
+    expect(feedback.textContent).toContain('Retry connection');
   });
 
   it('discards stale grant feedback on a healthy state', () => {

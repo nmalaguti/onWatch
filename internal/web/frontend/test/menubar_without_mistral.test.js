@@ -64,9 +64,19 @@ describe('the quick view without the recovery script', () => {
   it('takes a native completion and a close without throwing', async () => {
     stubSummary();
     await loadSnapshot();
+    // A native host on the action channel, so the close is taken there instead
+    // of falling through to the page's browser path.
+    const actions = [];
+    vi.stubGlobal('webkit', {
+      messageHandlers: { onwatchAction: { postMessage: (action) => actions.push(action) } },
+    });
 
     expect(() => window.__onwatchBrowserGrantResult('cancelled')).not.toThrow();
     expect(() => document.getElementById('close-button').click()).not.toThrow();
+    // The completion starts a snapshot of its own; let it settle in this test.
+    await flush();
+
+    expect(actions).toContain('close');
   });
 
   it('still refreshes from the show path', async () => {
@@ -79,11 +89,11 @@ describe('the quick view without the recovery script', () => {
       }),
     );
 
-    // The show path re-arms the controller before it refreshes; a stand-in
-    // without the property the page assigns would throw here.
     window.__onwatchMenubarRefresh();
     await flush();
 
+    // One summary request: the stand-in controller in place of the script still
+    // rides the page's own refresh, exactly once.
     expect(urls.filter((url) => url.endsWith('/api/menubar/summary'))).toHaveLength(1);
   });
 });
