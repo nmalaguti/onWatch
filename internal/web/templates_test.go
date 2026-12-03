@@ -1,6 +1,7 @@
 package web
 
 import (
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -34,21 +35,22 @@ func servedSettingsPage(t *testing.T) string {
 }
 
 // Every /static file a template names has to be embedded: a renamed asset would
-// 404 in a browser and nothing else would notice. The URL drops the BasePath
-// prefix it may carry and the ?v= cache buster. Provider icons are built by a
-// printf in dashboard.html, so they are not literal URLs here; the icon files
-// are checked where they are embedded (TestZenmuxProviderIconEmbedded).
+// 404 in a browser and nothing else would notice. The value is anchored on the
+// /static path so an external URL that happens to contain /static is not checked,
+// it may be single- or double-quoted, and it drops the BasePath prefix and the
+// ?v= cache buster. Provider icons are built by a printf in dashboard.html, so
+// they are not literal URLs here (TestTemplates_ProviderTabIconsExist covers
+// them).
 func TestTemplates_StaticReferencesExist(t *testing.T) {
 	t.Parallel()
 
-	ref := regexp.MustCompile(`(?:src|href)="([^"]+)"`)
-	for _, name := range []string{"layout.html", "dashboard.html", "login.html", "menubar.html", "settings.html"} {
+	ref := regexp.MustCompile(`(?:src|href)=["']((?:\{\{\.BasePath\}\})?/static/[^"']*)["']`)
+	found := 0
+	for _, name := range templateNames(t) {
 		for _, match := range ref.FindAllStringSubmatch(readTemplate(t, name), -1) {
-			i := strings.Index(match[1], "/static/")
-			if i < 0 {
-				continue
-			}
-			path := match[1][i+1:]
+			found++
+			path := strings.TrimPrefix(match[1], "{{.BasePath}}")
+			path = strings.TrimPrefix(path, "/")
 			if q := strings.Index(path, "?"); q >= 0 {
 				path = path[:q]
 			}
@@ -57,6 +59,57 @@ func TestTemplates_StaticReferencesExist(t *testing.T) {
 			}
 		}
 	}
+	// The floor is what the templates carry today (layout.html's nine and
+	// menubar.html's six), so a quoting change that stops the pattern matching
+	// cannot turn this into a pass that checks nothing.
+	if found < 15 {
+		t.Errorf("only %d /static references found in the templates, want at least 15", found)
+	}
+}
+
+// templateNames lists the embedded page templates, so a template added later is
+// checked without touching this test.
+func templateNames(t *testing.T) []string {
+	t.Helper()
+	entries, err := fs.ReadDir(templatesFS, "templates")
+	if err != nil {
+		t.Fatalf("list templates: %v", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+// The dashboard's provider tabs build each icon from the provider key, so every
+// provider in the catalog and the two names the dashboard adds itself needs its
+// icon embedded; a missing one renders a broken tab instead of the provider's
+// mark. The catalog lists the same keys config.AvailableProviders can return.
+func TestTemplates_ProviderTabIconsExist(t *testing.T) {
+	t.Parallel()
+
+	// "both" is the multi-provider tab, drawn with all.svg, and the API
+	// integrations tab has its own mark; neither is a catalog provider.
+	icons := []string{"all", "api-integrations"}
+	for _, item := range providerCatalog() {
+		icons = append(icons, iconForTab(item.Key))
+	}
+
+	for _, icon := range icons {
+		if _, err := staticFS.ReadFile("static/icons/" + icon + ".svg"); err != nil {
+			t.Errorf("the dashboard tab for %s has no icon: %v", icon, err)
+		}
+	}
+}
+
+// iconForTab maps a provider key to the icon file the dashboard template draws
+// for its tab: codex shows the OpenAI mark, and every other key is its own name.
+func iconForTab(provider string) string {
+	if provider == "codex" {
+		return "openai"
+	}
+	return provider
 }
 
 func TestSettingsTemplate_HasWebhookChannelAndConfig(t *testing.T) {

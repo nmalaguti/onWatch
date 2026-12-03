@@ -6,64 +6,125 @@ import (
 	"testing"
 )
 
-// readCSS reads one of the embedded stylesheets, named as it sits under static/.
+// readCSS reads one of the embedded stylesheets, named as it sits under static/,
+// with its /* */ comments stripped: a commented-out declaration must not satisfy
+// a check, and a comment holding a brace must not misplace one.
 func readCSS(t *testing.T, name string) string {
 	t.Helper()
 	data, err := staticFS.ReadFile("static/" + name)
 	if err != nil {
 		t.Fatalf("read static/%s: %v", name, err)
 	}
-	return string(data)
+	return cssComment.ReplaceAllString(string(data), "")
 }
 
-// cssRule returns the declaration block for the first rule whose selector list
-// has the given selector as one of its own selectors, so assertions do not
-// accidentally match a neighbouring rule that happens to share a property. A
-// rule that only ends with the selector (".provider-unconfigured >
-// .settings-toggle-row") is a different rule and does not count.
+var cssComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
+
+// cssRuleText is one top-level rule: its prelude (the selector list or at-rule)
+// and its declaration body.
+type cssRuleText struct {
+	prelude string
+	body    string
+}
+
+// topLevelRules returns every top-level rule in file order. A rule nested in an
+// at-rule is not top-level: a check on a narrow viewport has to name the query it
+// belongs to, so it takes the query's block and reads the rule out of that.
+func topLevelRules(t *testing.T, css string) []cssRuleText {
+	t.Helper()
+	var rules []cssRuleText
+	for offset := 0; ; {
+		open := strings.Index(css[offset:], "{")
+		if open < 0 {
+			return rules
+		}
+		open += offset
+		prelude := css[offset:open]
+		// A statement such as @charset ends with ';' and belongs to no rule.
+		if i := strings.LastIndex(prelude, ";"); i >= 0 {
+			prelude = prelude[i+1:]
+		}
+		body, end := cssBlockBody(t, css, open)
+		rules = append(rules, cssRuleText{prelude: strings.TrimSpace(prelude), body: body})
+		offset = end
+	}
+}
+
+// cssRuleBody returns the body of the first top-level rule whose selector list
+// names the selector as a standalone entry, so a rule that merely ends with it
+// (".provider-unconfigured > .settings-toggle-row") and one nested in an @media
+// block are not mistaken for it. It is the first match: a later duplicate that
+// overrides this one is not seen.
+func cssRuleBody(t *testing.T, css, selector string) (string, bool) {
+	t.Helper()
+	for _, rule := range topLevelRules(t, css) {
+		if listsSelector(rule.prelude, selector) {
+			return rule.body, true
+		}
+	}
+	return "", false
+}
+
+// listsSelector reports whether the selector list has the selector as one of its
+// own entries.
+func listsSelector(prelude, selector string) bool {
+	for _, entry := range strings.Split(prelude, ",") {
+		if strings.TrimSpace(entry) == selector {
+			return true
+		}
+	}
+	return false
+}
+
+// cssRule returns the body of the first top-level rule for the selector, failing
+// when there is none.
 func cssRule(t *testing.T, css, selector string) string {
 	t.Helper()
-	re := regexp.MustCompile(`(?m)^\s*(?:[^@{},]+,)*\s*\Q` + selector + `\E\s*(?:,[^{}]*)?\{([^}]*)\}`)
-	m := re.FindStringSubmatch(css)
-	if m == nil {
-		t.Fatalf("no CSS rule found for %s", selector)
+	body, ok := cssRuleBody(t, css, selector)
+	if !ok {
+		t.Fatalf("no top-level CSS rule found for %s", selector)
 	}
-	return m[1]
+	return body
 }
 
-// cssBlock returns the body of the first block whose prelude is the given
+// declaration returns the value the rule body sets for the property. It is
+// anchored to a declaration, so "max-width:" cannot answer for "width:".
+func declaration(body, property string) (string, bool) {
+	for _, part := range strings.Split(body, ";") {
+		name, value, ok := strings.Cut(part, ":")
+		if ok && strings.TrimSpace(name) == property {
+			return strings.TrimSpace(value), true
+		}
+	}
+	return "", false
+}
+
+// cssBlock returns the body of the block whose prelude is exactly the given
 // selector or at-rule, so a whole block (an @media query, a theme root) is read
-// instead of sliced by hand. The prelude must name the block's own start: a
-// query used by several blocks needs cssBlocks.
+// instead of sliced by hand. A query used by several blocks needs cssBlocks.
 func cssBlock(t *testing.T, css, prelude string) string {
 	t.Helper()
 	bodies := cssBlocks(t, css, prelude)
 	if len(bodies) == 0 {
-		t.Fatalf("no CSS block opens after %q", prelude)
+		t.Fatalf("no CSS block for %q", prelude)
 	}
 	return bodies[0]
 }
 
-// cssBlocks returns the body of every block whose prelude is the given selector
-// or at-rule. A width is not unique: "@media (max-width: 720px)" is used by
-// several blocks, so a check has to name the one it means by its contents.
+// cssBlocks returns the body of every top-level block whose prelude is exactly
+// the given selector or at-rule. Exact, so a stray ":root[data-theme=\"light\"]
+// .zz" is not taken for the light root and "@media (max-width: 720px) and (...)"
+// is not taken for the plain query. A width is not unique, so a check names the
+// block it means by what it contains.
 func cssBlocks(t *testing.T, css, prelude string) []string {
 	t.Helper()
 	var bodies []string
-	for offset := 0; ; {
-		i := strings.Index(css[offset:], prelude)
-		if i < 0 {
-			return bodies
+	for _, rule := range topLevelRules(t, css) {
+		if rule.prelude == prelude {
+			bodies = append(bodies, rule.body)
 		}
-		start := offset + i + len(prelude)
-		open := strings.Index(css[start:], "{")
-		if open < 0 {
-			t.Fatalf("no CSS block opens after %q", prelude)
-		}
-		body, end := cssBlockBody(t, css, start+open)
-		bodies = append(bodies, body)
-		offset = end
 	}
+	return bodies
 }
 
 // cssBlockBody returns the text between the braces that start at open, and the
@@ -129,15 +190,19 @@ func TestCSS_DashboardTabOrderStacksOnNarrowViewports(t *testing.T) {
 	css := readCSS(t, "style.css")
 
 	// Other sections share this width, so the block that restacks the tab order
-	// has to be found by what it contains.
+	// has to be found by its declaration, not by the query alone.
 	var restacks bool
 	for _, block := range cssBlocks(t, css, "@media (max-width: 720px)") {
-		if strings.Contains(block, ".dashboard-tab-order-item") {
+		rule, ok := cssRuleBody(t, block, ".dashboard-tab-order-item")
+		if !ok {
+			continue
+		}
+		if columns, ok := declaration(rule, "grid-template-columns"); ok && columns == "auto minmax(0, 1fr) auto" {
 			restacks = true
 		}
 	}
 	if !restacks {
-		t.Error("expected a narrow-viewport breakpoint that restacks the tab order rows")
+		t.Error("a narrow-viewport breakpoint must restack the tab order rows into three columns")
 	}
 }
 
@@ -184,7 +249,7 @@ func TestCSS_ProviderCardToggleColumnsAreAligned(t *testing.T) {
 
 	css := readCSS(t, "style.css")
 	item := cssRule(t, css, ".settings-toggle-item")
-	if !strings.Contains(item, "width:") {
+	if _, ok := declaration(item, "width"); !ok {
 		t.Error(".settings-toggle-item needs a fixed width so the columns align across cards")
 	}
 
@@ -227,7 +292,11 @@ func TestCSS_ProvidersPanelIsTwoColumns(t *testing.T) {
 
 	var collapses bool
 	for _, block := range cssBlocks(t, css, "@media (max-width: 1100px)") {
-		if strings.Contains(block, "#panel-providers.settings-panel.active") {
+		rule, ok := cssRuleBody(t, block, "#panel-providers.settings-panel.active")
+		if !ok {
+			continue
+		}
+		if columns, ok := declaration(rule, "grid-template-columns"); ok && columns == "minmax(0, 1fr)" {
 			collapses = true
 		}
 	}
@@ -298,15 +367,40 @@ func TestCSS_MenubarCommandCodeIcon(t *testing.T) {
 
 // assertIconMask checks both mask declarations, not just one of them: WebKit
 // needs the prefixed property and a rule that kept the prefix right while the
-// standard one drifted is still the wrong icon in Firefox. The property is
-// anchored to the start of a declaration because "mask-image" is a substring of
-// "-webkit-mask-image".
+// standard one drifted is still the wrong icon in Firefox.
 func assertIconMask(t *testing.T, rule, provider string) {
 	t.Helper()
+	want := `url("/static/icons/` + provider + `.svg")`
 	for _, property := range []string{"-webkit-mask-image", "mask-image"} {
-		decl := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(property) + `:\s*url\("/static/icons/` + regexp.QuoteMeta(provider) + `.svg"\)`)
-		if !decl.MatchString(rule) {
-			t.Fatalf("the %s mask rule must point at its own icon with %s:\n%s", provider, property, rule)
+		value, ok := declaration(rule, property)
+		if !ok || value != want {
+			t.Fatalf("%s must be %s, got %q:\n%s", property, want, value, rule)
 		}
+	}
+}
+
+// Every icon a stylesheet masks has to be embedded: a renamed file would leave
+// the rule painting nothing, and neither the dashboard nor the popover would say
+// why. The floor is what the two sheets carry today, so a quoting change that
+// stops the pattern matching cannot turn this into a pass that checks nothing.
+func TestCSS_StaticURLsExist(t *testing.T) {
+	t.Parallel()
+
+	ref := regexp.MustCompile(`url\(\s*["']?((?:\{\{\.BasePath\}\})?/static/[^"'\s)]*)["']?\s*\)`)
+	found := 0
+	for _, name := range []string{"style.css", "menubar.css"} {
+		for _, match := range ref.FindAllStringSubmatch(readCSS(t, name), -1) {
+			found++
+			path := strings.TrimPrefix(match[1], "{{.BasePath}}")
+			path = strings.TrimPrefix(path, "/")
+			if _, err := staticFS.ReadFile(path); err != nil {
+				t.Errorf("%s references %s, which is not in staticFS: %v", name, match[1], err)
+			}
+		}
+	}
+	// menubar.css masks each of the 19 provider icons twice, once for the
+	// prefixed property and once for the standard one.
+	if found < 38 {
+		t.Errorf("only %d /static urls found in the stylesheets, want at least 38", found)
 	}
 }
