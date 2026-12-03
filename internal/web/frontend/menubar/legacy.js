@@ -1270,9 +1270,7 @@ function providerAgeMarkup(provider) {
 }
 
 // Peak chip: an inline helper so the header stays synchronous and
-// the shared schedule lives in one place (peak-hours.js). Kept in
-// the header-function region so the node tests that slice that
-// region evaluate it with no extra stub.
+// the shared schedule lives in one place (peak-hours.js).
 function peakChipHTML(provider) {
     if (!provider || !provider.peak || typeof window === "undefined" || !window.OnWatchPeak) {
         return "";
