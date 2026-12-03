@@ -105,5 +105,9 @@ it('wires the password form before the first load resolves', async () => {
   await init;
 
   expect(page.getAttribute('data-ready')).toBe('true');
-  expect(page.querySelector('#settings-timezone').value).toBe('Asia/Tokyo');
+  const select = page.querySelector('#settings-timezone');
+  expect(select.value).toBe('Asia/Tokyo');
+  // Asia/Tokyo is one of the default options, so the saved zone must be the
+  // option the select was filled with, not a second one appended beside it.
+  expect([...select.options].filter((option) => option.value === 'Asia/Tokyo')).toHaveLength(1);
 });
