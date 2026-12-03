@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/onllm-dev/onwatch/v2/internal/agent"
 	"github.com/onllm-dev/onwatch/v2/internal/api"
 	"github.com/onllm-dev/onwatch/v2/internal/config"
 	"github.com/onllm-dev/onwatch/v2/internal/store"
@@ -109,7 +110,21 @@ func TestBuildCursorCurrent_UsesLatestSnapshotMetadata(t *testing.T) {
 	}
 
 	h := NewHandler(s, nil, nil, nil, createTestConfigWithCursor())
+	registry := agent.NewPollStatusRegistry()
+	h.SetPollStatusRegistry(registry)
+	registry.Report("cursor", "", agent.PollOutcomePaused)
+	previousPending := cursorCredentialWritesPending
+	pending := true
+	cursorCredentialWritesPending = func() bool { return pending }
+	t.Cleanup(func() { cursorCredentialWritesPending = previousPending })
 	current := h.buildCursorCurrent()
+	if current["credentialWritesPending"] != true {
+		t.Error("dashboard did not expose pending credential writes")
+	}
+	pending = false
+	if h.buildCursorCurrent()["credentialWritesPending"] != false {
+		t.Error("dashboard did not clear recovered credential writes")
+	}
 
 	if got := current["accountType"]; got != string(api.CursorAccountEnterprise) {
 		t.Fatalf("accountType = %v, want %q", got, api.CursorAccountEnterprise)

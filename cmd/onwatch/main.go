@@ -1698,6 +1698,10 @@ func run() error {
 	}
 	if anthropicAg != nil {
 		anthropicAg.SetPollingCheck(func() bool { return isPollingEnabled("anthropic") })
+		// Auto quota-starter (Beta, issue #162): read fresh from provider_settings
+		// each poll so the dashboard toggle needs no restart; falls back to
+		// ANTHROPIC_AUTO_START_5H.
+		anthropicAg.SetAutoStartCheck(anthropicAutoStartCheck(cfg, db))
 	}
 	if copilotAg != nil {
 		copilotAg.SetPollingCheck(func() bool { return isPollingEnabled("copilot") })
@@ -1738,30 +1742,7 @@ func run() error {
 		// each poll, so a dashboard toggle takes effect without a daemon restart.
 		// Falls back to the env defaults. The agent fires when it observes a window
 		// in the unstarted state (reset countdown pinned at ~the full window).
-		codexMgr.SetAutoStartCheck(func(quotaName string) bool {
-			field := ""
-			fallback := false
-			switch quotaName {
-			case "five_hour":
-				field, fallback = "auto_start_5h", cfg.CodexAutoStart5h
-			case "seven_day":
-				field, fallback = "auto_start_7d", cfg.CodexAutoStart7d
-			default:
-				return false
-			}
-			v, err := db.GetSetting("provider_settings")
-			if err == nil && v != "" {
-				var ps map[string]map[string]interface{}
-				if json.Unmarshal([]byte(v), &ps) == nil {
-					if codex, ok := ps["codex"]; ok {
-						if setting, ok := codex[field].(string); ok && setting != "" {
-							return setting == "on"
-						}
-					}
-				}
-			}
-			return fallback
-		})
+		codexMgr.SetAutoStartCheck(codexAutoStartCheck(cfg, db))
 	}
 	if antigravityAg != nil {
 		antigravityAg.SetPollingCheck(func() bool { return isPollingEnabled("antigravity") })

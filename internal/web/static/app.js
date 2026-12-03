@@ -177,6 +177,7 @@
     allProvidersHistory: null,
     providerVisibility: {},
     providerSettings: {},
+    providerEnvDefaults: {},
     // Dashboard header tab order + custom display names (Settings → Providers)
     dashboardProvidersOrder: [],
     dashboardProviderLabels: {},
@@ -2184,14 +2185,14 @@
       });
     });
   }
-  function renderCursorQuotaCards(quotas, containerId) {
+  function renderCursorQuotaCards(quotas, containerId, credentialWritesPending = false) {
     const container = document.getElementById(containerId);
     if (!container) return;
     if (!Array.isArray(quotas) || quotas.length === 0) {
       container.innerHTML = '<p class="empty-state">No Cursor data available</p>';
       return;
     }
-    container.innerHTML = renderProviderKPIHTML(normalizeBothQuotas("cursor", { quotas }), "cursor");
+    container.innerHTML = renderProviderKPIHTML(normalizeBothQuotas("cursor", { quotas, credentialWritesPending }), "cursor");
   }
   function updateGeminiCard(q) {
     const key = `gemini-${q.modelId}`;
@@ -2553,8 +2554,10 @@
   }
   function codexAutoStartBadge(quotaName) {
     const ps = State.providerSettings && State.providerSettings.codex || {};
+    const env = State.providerEnvDefaults && State.providerEnvDefaults.codex || {};
     const key = quotaName === "five_hour" ? "auto_start_5h" : quotaName === "seven_day" ? "auto_start_7d" : null;
-    if (!key || ps[key] !== "on") return "";
+    const value = key && ps[key] ? ps[key] : key ? env[key] : "";
+    if (value !== "on") return "";
     return `<span class="auto-start-badge" title="Auto-start is on (Beta): when this window resets, onWatch sends a tiny Codex request to start the window automatically.">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
     Auto-start
@@ -4825,7 +4828,7 @@
           }
         } else if (provider === "cursor") {
           if (data.quotas) {
-            renderCursorQuotaCards(data.quotas || [], "quota-grid-cursor");
+            renderCursorQuotaCards(data.quotas || [], "quota-grid-cursor", data.credentialWritesPending);
           }
         } else if (provider === "openrouter") {
           if (data.credits) {
@@ -6819,6 +6822,7 @@
       const percent = quota.cardPercent != null ? quota.cardPercent : quota.usagePercent != null ? quota.usagePercent : quota.utilization != null ? quota.utilization : quota.percent ?? 0;
       return {
         ...quota,
+        credentialWritesPending: provider === "cursor" && payload.credentialWritesPending === true,
         cardPercent: percent,
         displayName: quota.displayName || codexDisplayNames[quota.name] || anthropicDisplayNames[quota.name] || copilotDisplayNames[quota.name] || minimaxDisplayNames[quota.name] || geminiDisplayNames[quota.name] || getQuotaDisplayName(quota.name, provider),
         cardLabel: quota.cardLabel || "Utilization",
@@ -7078,6 +7082,7 @@
             <svg class="quota-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
             ${escapeHTML(displayName)}
             ${provider === "codex" ? codexAutoStartBadge(quota.name) : ""}
+            ${provider === "cursor" && index === 0 && quota.credentialWritesPending ? '<span class="cursor-credential-write-dot codex-paused-dot" role="img" aria-label="Credential writes pending - OAuth refresh blocked" title="Credential writes pending - OAuth refresh blocked"></span>' : ""}
           </h2>
           ${index === 0 ? peakChipHTML(provider) : ""}
           ${subtitle ? `<div class="quota-subtitle">${escapeHTML(subtitle)}</div>` : ""}
@@ -9875,6 +9880,7 @@
       }
       loadWebhookSettings(data.webhook);
       State.providerSettings = data.provider_settings || {};
+      State.providerEnvDefaults = data.provider_env_defaults || {};
       State.apiIntegrationsVisibility = data.api_integrations_visibility || { dashboard: true };
       const displayModeSelect = document.getElementById("settings-display-mode");
       if (displayModeSelect) {
@@ -10918,7 +10924,11 @@
         { id: "cc_detection", label: "Claude Code Detection", type: "select", options: [
           { value: "on", text: "On (skip OAuth refresh when CC is running)" },
           { value: "off", text: "Off (always attempt OAuth refresh)" }
-        ], default: "on", hint: "When enabled, onWatch skips OAuth token refresh while Claude Code is running to prevent login disruption." }
+        ], default: "on", hint: "When enabled, onWatch skips OAuth token refresh while Claude Code is running to prevent login disruption." },
+        { id: "auto_start_5h", label: "Auto-start five-hour session (Beta)", type: "select", options: [
+          { value: "off", text: "Off" },
+          { value: "on", text: "On" }
+        ], default: "off", noRestart: true, hint: "Beta: when no five-hour session is running, onWatch runs your Claude Code CLI once (claude -p, Haiku) with a one-line prompt so the next window starts counting down right away. Uses your Claude subscription, never API billing, and needs the claude CLI installed and logged in on this machine, on the same account. Each turn counts toward weekly limits like any other tiny message. Works with the auto or API data source, not statusline-only. No daemon restart needed." }
       ]
     },
     codex: {
@@ -10972,7 +10982,7 @@
     },
     alibaba: {
       title: "Alibaba Token Plan",
-      desc: "Manage Alibaba Token Plan accounts. Paste the browser session cookies (Cookie header or Netscape cookies.txt) from the Alibaba Cloud Model Studio console. Cookies expire, so re-paste them when polling reports an expired session.",
+      desc: "Manage Alibaba Token Plan accounts. Paste login_aliyunid_ticket=... from the Alibaba Cloud Model Studio console (that cookie alone is enough), or a full Cookie header or Netscape cookies.txt. It is your full browser session, so treat it like a password. Cookies expire, so re-paste them when polling reports an expired session.",
       fields: [],
       hasAccountManagement: true
     },
@@ -11091,6 +11101,10 @@
     if (providerKey === "mistral" && saved.enabled === void 0) {
       effectiveDefaults.enabled = await isProviderConfigured("mistral") ? "true" : "false";
     }
+    const envDefaults = State.providerEnvDefaults && State.providerEnvDefaults[providerKey] || {};
+    Object.keys(envDefaults).forEach((id) => {
+      if (saved[id] === void 0 || saved[id] === "") effectiveDefaults[id] = envDefaults[id];
+    });
     modal._effectiveDefaults = effectiveDefaults;
     let buildFieldsHTML = () => {
       if (config.fields.length === 0) {
@@ -11396,7 +11410,7 @@
       accountsHTML += '<div id="alibaba-add-form" hidden style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-inset)">';
       accountsHTML += '<div class="settings-fields">';
       accountsHTML += '<div class="settings-field"><label for="alibaba-new-name">Account Name</label><input type="text" id="alibaba-new-name" class="settings-input" placeholder="e.g. work, personal" /></div>';
-      accountsHTML += '<div class="settings-field"><label for="alibaba-new-key">Session Cookies</label><textarea id="alibaba-new-key" class="settings-input" rows="4" placeholder="Paste the Cookie header value or a Netscape cookies.txt export" autocomplete="off" spellcheck="false"></textarea></div>';
+      accountsHTML += '<div class="settings-field"><label for="alibaba-new-key">Session Cookies</label><textarea id="alibaba-new-key" class="settings-input" rows="4" placeholder="login_aliyunid_ticket=... (alone is enough), or a full Cookie header or Netscape cookies.txt export" autocomplete="off" spellcheck="false"></textarea></div>';
       accountsHTML += '<div class="settings-field"><label for="alibaba-new-region">Region</label><input type="text" id="alibaba-new-region" class="settings-input" value="ap-southeast-1" placeholder="ap-southeast-1" autocomplete="off" /></div>';
       accountsHTML += "</div>";
       accountsHTML += '<div style="display:flex;gap:8px;margin-top:8px">';
@@ -11621,6 +11635,11 @@
         provData[f.id] = el.value.trim();
       }
     });
+    const envDefaults = State.providerEnvDefaults && State.providerEnvDefaults[providerKey] || {};
+    Object.keys(envDefaults).forEach((id) => {
+      const unsaved = baseline[id] === void 0 || baseline[id] === "";
+      if (unsaved && provData[id] === envDefaults[id]) delete provData[id];
+    });
     try {
       const payload = { provider_settings: { [providerKey]: provData } };
       invalidateSettingsData();
@@ -11720,6 +11739,12 @@
         } else {
           await populateProviderToggles(State.providerVisibility || {});
           await populateDashboardTabOrder();
+          invalidateSettingsData();
+          try {
+            const fresh = await getSettingsData();
+            if (fresh) State.providerEnvDefaults = fresh.provider_env_defaults || {};
+          } catch (_) {
+          }
           if (result) {
             result.textContent = "Provider configuration reloaded.";
             result.className = "settings-test-result success";
@@ -12628,6 +12653,7 @@
       const d = await getSettingsData();
       if (d) {
         State.providerSettings = d.provider_settings || {};
+        State.providerEnvDefaults = d.provider_env_defaults || {};
       }
     } catch (_) {
     }
