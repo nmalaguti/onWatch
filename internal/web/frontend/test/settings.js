@@ -2,11 +2,12 @@
 // init (initSettingsPage) or its load and save functions against it.
 //
 // The markup carries the ids and attributes of templates/settings.html that the
-// tested behaviour reads, on plain elements: no classes, no SVGs, and no panels
-// whose setup returns early when its elements are missing (providers, SMTP,
-// push, overrides, the menubar shells), which is why nothing here covers them.
-// The menubar tab and panel stay because they make initSettingsPage's first
-// await wait on a real request.
+// tested behaviour reads, on plain elements: no SVGs, and no panels whose setup
+// returns early when its elements are missing (providers, SMTP, push, overrides,
+// the menubar shells), which is why nothing here covers them. Only two classes are
+// there: `settings-page` is what initSettingsPage marks `data-ready`, and the tab
+// is found by `.settings-tab[data-tab="menubar"]`. Both are kept because they make
+// initSettingsPage's first await wait on a real request.
 import { vi } from 'vitest';
 
 export function mountSettingsPage() {
@@ -23,7 +24,7 @@ export function mountSettingsPage() {
     <button id="password-save-btn" type="button">Update Password</button>
     <div id="settings-password-feedback" hidden></div>
     <input type="checkbox" id="channel-email" checked>
-    <input type="checkbox" id="channel-push" checked>
+    <input type="checkbox" id="channel-push">
     <input type="checkbox" id="channel-webhook">
     <div id="webhook-config-section" hidden>
       <input type="url" id="webhook-url">
@@ -76,7 +77,10 @@ export function stubSettingsAPI(settings) {
 }
 
 // The page's click handlers are async: a click returns before their fetch settles,
-// so a test that clicks one drains the microtasks the handler awaits.
+// so a test that clicks one drains to the next macrotask, where every await the
+// handler has taken has resumed. A fixed count of Promise.resolve() hops would put
+// the test in a race with the handler: too few and an "it was not sent" check
+// passes before the send happens.
 export async function settle() {
-  for (let i = 0; i < 5; i++) await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
 }

@@ -7,9 +7,9 @@
 // masked value back.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { resetDashboard } from './dashboard.js';
-import { mountSettingsPage, settle, stubSettingsAPI } from './settings.js';
+import { answer, mountSettingsPage, settle, stubSettingsAPI } from './settings.js';
 
-const { gatherSettings, initSettingsPage } = globalThis;
+const { gatherSettings, initSettingsPage, loadSettings } = globalThis;
 
 beforeEach(() => {
   // The feedback lines hide themselves on a 5 s timer; a fake one keeps them from
@@ -21,6 +21,29 @@ afterEach(() => {
   resetDashboard();
 });
 
+// Every event flag and the checkbox it belongs to. A flag that is wired to the
+// wrong box, or read from one, is invisible while the others are also set, so
+// each is loaded and collected on its own below.
+const EVENT_FIELDS = [
+  ['warning', '#webhook-event-warning'],
+  ['critical', '#webhook-event-critical'],
+  ['reset', '#webhook-event-reset'],
+  ['auth_error', '#webhook-event-auth-error'],
+  ['reset_credit_expiry', '#webhook-event-reset-credit-expiry'],
+  ['starter_success', '#webhook-event-starter-success'],
+  ['starter_failure', '#webhook-event-starter-failure'],
+];
+
+const ALL_EVENTS_OFF = {
+  warning: false,
+  critical: false,
+  reset: false,
+  auth_error: false,
+  reset_credit_expiry: false,
+  starter_success: false,
+  starter_failure: false,
+};
+
 // A saved webhook as /api/settings answers it. Its values are all off their
 // defaults (9 s, 0 retries, warning off) so a field that is not loaded, or
 // collected from what the page started with, cannot pass.
@@ -30,15 +53,7 @@ const SAVED_WEBHOOK = {
   headers: { 'X-Title': 'onWatch alert', 'X-Priority': 'high' },
   timeout_seconds: 9,
   retries: 0,
-  events: {
-    warning: false,
-    critical: true,
-    reset: true,
-    auth_error: true,
-    reset_credit_expiry: true,
-    starter_success: true,
-    starter_failure: true,
-  },
+  events: { ...ALL_EVENTS_OFF, critical: true, reset: true, auth_error: true },
 };
 
 // loadedPage mounts the page and runs its init against one /api/settings answer,
@@ -48,6 +63,14 @@ async function loadedPage(settings) {
   stubSettingsAPI(settings);
   await initSettingsPage();
   return page;
+}
+
+// The settings requests the page saved (a PUT), bodies parsed: that is what the
+// server would store.
+function savedBodies(mock) {
+  return mock.mock.calls
+    .filter(([url, options]) => url === '/api/settings' && options?.method === 'PUT')
+    .map(([, options]) => JSON.parse(options.body));
 }
 
 it('takes one "Name: value" per line and reports a line it cannot parse', () => {
@@ -110,9 +133,9 @@ it('loads every webhook field from the saved settings and collects the same valu
   expect(checked('#webhook-event-critical')).toBe(true);
   expect(checked('#webhook-event-reset')).toBe(true);
   expect(checked('#webhook-event-auth-error')).toBe(true);
-  expect(checked('#webhook-event-reset-credit-expiry')).toBe(true);
-  expect(checked('#webhook-event-starter-success')).toBe(true);
-  expect(checked('#webhook-event-starter-failure')).toBe(true);
+  expect(checked('#webhook-event-reset-credit-expiry')).toBe(false);
+  expect(checked('#webhook-event-starter-success')).toBe(false);
+  expect(checked('#webhook-event-starter-failure')).toBe(false);
 
   expect(gatherSettings().webhook).toEqual({
     url: SAVED_WEBHOOK.url,
@@ -122,6 +145,62 @@ it('loads every webhook field from the saved settings and collects the same valu
     retries: 0,
     events: SAVED_WEBHOOK.events,
   });
+});
+
+it.each(EVENT_FIELDS)('loads and saves the %s flag on its own', async (key, id) => {
+  const page = mountSettingsPage();
+  const events = { ...ALL_EVENTS_OFF, [key]: true };
+  stubSettingsAPI({ webhook: { ...SAVED_WEBHOOK, events } });
+
+  await initSettingsPage();
+
+  expect(page.querySelector(id).checked).toBe(true);
+  const loaded = EVENT_FIELDS.map(([name, selector]) => `${name}=${page.querySelector(selector).checked}`);
+  expect(loaded).toEqual(EVENT_FIELDS.map(([name]) => `${name}=${name === key}`));
+  const collected = gatherSettings().webhook.events;
+  expect(EVENT_FIELDS.map(([name]) => `${name}=${collected[name]}`)).toEqual(loaded);
+});
+
+it('turns every webhook flag off for a saved webhook that has no events', async () => {
+  const page = mountSettingsPage();
+  for (const [, id] of EVENT_FIELDS) page.querySelector(id).checked = true;
+  stubSettingsAPI({ webhook: { url: SAVED_WEBHOOK.url } });
+
+  await initSettingsPage();
+
+  const checked = EVENT_FIELDS.filter(([, id]) => page.querySelector(id).checked);
+  expect(checked).toEqual([]);
+});
+
+it('loads the defaults for a webhook that was never saved', async () => {
+  const page = mountSettingsPage();
+  // The page starts on the opposite of the defaults, so a value left as it was
+  // cannot pass: the documented defaults are a 5 s timeout, 2 retries, no URL,
+  // warning and critical on and the other five flags off.
+  const DEFAULT_ON = ['warning', 'critical'];
+  page.querySelector('#webhook-url').value = 'http://typed-before-load';
+  page.querySelector('#webhook-timeout').value = '9';
+  page.querySelector('#webhook-retries').value = '7';
+  for (const [name, id] of EVENT_FIELDS) page.querySelector(id).checked = !DEFAULT_ON.includes(name);
+  stubSettingsAPI({});
+
+  await initSettingsPage();
+
+  expect(page.querySelector('#webhook-url').value).toBe('');
+  expect(page.querySelector('#webhook-timeout').value).toBe('5');
+  expect(page.querySelector('#webhook-retries').value).toBe('2');
+  const loaded = EVENT_FIELDS.map(([name, id]) => `${name}=${page.querySelector(id).checked}`);
+  expect(loaded).toEqual(EVENT_FIELDS.map(([name]) => `${name}=${DEFAULT_ON.includes(name)}`));
+});
+
+it('loads a padded saved URL as the field holds it and sends it back unchanged', async () => {
+  // A url input applies the HTML value sanitisation to what it is given, which
+  // strips leading and trailing whitespace, so the padding never reaches the field
+  // and a padded saved URL is collected as it reads.
+  const page = await loadedPage({ webhook: { ...SAVED_WEBHOOK, url: '  http://localhost:8080/onwatch  ' } });
+
+  expect(page.querySelector('#webhook-url').value).toBe('http://localhost:8080/onwatch');
+  expect(gatherSettings().webhook.url).toBe('http://localhost:8080/onwatch');
 });
 
 it('saves the webhook channel from its checkbox, on and off', () => {
@@ -135,7 +214,17 @@ it('saves the webhook channel from its checkbox, on and off', () => {
   expect(gatherSettings().notifications.channels.webhook).toBe(false);
 });
 
-it('unfolds the webhook fields only while the webhook channel is on', async () => {
+it('unchecks the webhook channel when the saved settings leave it out', async () => {
+  const page = mountSettingsPage();
+  page.querySelector('#channel-webhook').checked = true;
+  stubSettingsAPI({ notifications: { channels: {} } });
+
+  await initSettingsPage();
+
+  expect(page.querySelector('#channel-webhook').checked).toBe(false);
+});
+
+it('folds the webhook fields while the channel is off and unfolds them again', async () => {
   const page = await loadedPage({ notifications: { channels: { webhook: true } } });
   const section = page.querySelector('#webhook-config-section');
   expect(section.hidden).toBe(false);
@@ -144,6 +233,10 @@ it('unfolds the webhook fields only while the webhook channel is on', async () =
   toggle.checked = false;
   toggle.dispatchEvent(new Event('change'));
   expect(section.hidden).toBe(true);
+
+  toggle.checked = true;
+  toggle.dispatchEvent(new Event('change'));
+  expect(section.hidden).toBe(false);
 });
 
 it.each([
@@ -153,9 +246,11 @@ it.each([
   'clears the token field and only reports one as saved (tokenSet=$tokenSet)',
   async ({ tokenSet, hint }) => {
     const page = mountSettingsPage();
-    // Whatever the field holds before the load must not survive it: the token
-    // comes from the person typing, never from the stored, masked value.
+    // Whatever the field and the hint hold before the load must not survive it:
+    // the token comes from the person typing, never from the stored, masked value,
+    // and the mount's hint is the text of one of the two branches.
     page.querySelector('#webhook-token').value = 'typed-before-load';
+    page.querySelector('#webhook-token-hint').textContent = '';
     stubSettingsAPI({
       webhook: { ...SAVED_WEBHOOK, bearer_token: 'masked-value', bearer_token_set: tokenSet },
     });
@@ -167,6 +262,78 @@ it.each([
     expect(gatherSettings().webhook.bearer_token).toBe('');
   },
 );
+
+it('never saves the masked token back, saves what was typed, and clears it on the next load', async () => {
+  const page = mountSettingsPage();
+  const mock = stubSettingsAPI({
+    webhook: { ...SAVED_WEBHOOK, bearer_token: 'masked-value', bearer_token_set: true },
+  });
+  await initSettingsPage();
+
+  page.querySelector('#settings-save-btn').click();
+  await settle();
+
+  const [first] = savedBodies(mock);
+  expect(first.webhook.bearer_token).toBe('');
+  // Only these two parts: the mount has no SMTP settings or provider toggles.
+  expect(first.notifications.channels.webhook).toBe(false);
+  const feedback = page.querySelector('#settings-feedback');
+  expect(feedback.textContent).toBe(
+    'Settings saved successfully. Reload the dashboard to apply tab order and names.',
+  );
+  expect(feedback.className).toBe('settings-feedback success');
+  expect(feedback.hidden).toBe(false);
+
+  page.querySelector('#webhook-token').value = 'test-token';
+  page.querySelector('#settings-save-btn').click();
+  await settle();
+
+  const bodies = savedBodies(mock);
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1].webhook.bearer_token).toBe('test-token');
+
+  // The settings answer still carries the masked value, and a later load must not
+  // put it (or anything else) back in the field. loadSettings is called directly
+  // because a second initSettingsPage would wire the page's handlers twice.
+  await loadSettings();
+  expect(page.querySelector('#webhook-token').value).toBe('');
+});
+
+it('hides the previous save feedback while the next save is in flight', async () => {
+  const page = mountSettingsPage();
+  stubSettingsAPI({});
+  await initSettingsPage();
+  const feedback = page.querySelector('#settings-feedback');
+
+  // A save that fails leaves its message up, which the next save must clear while
+  // it runs: a stale "error" beside a save in progress reads as this one's.
+  page.querySelector('#webhook-headers').value = 'X-Title onWatch alert';
+  page.querySelector('#settings-save-btn').click();
+  await settle();
+  expect(feedback.hidden).toBe(false);
+
+  page.querySelector('#webhook-headers').value = 'X-Title: onWatch alert';
+  let release;
+  const inFlight = new Promise((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url, options) => {
+      if (url === '/api/settings' && options?.method === 'PUT') await inFlight;
+      return answer(url, url === '/api/settings' ? {} : undefined);
+    }),
+  );
+
+  page.querySelector('#settings-save-btn').click();
+  await settle();
+  expect(feedback.hidden).toBe(true);
+
+  release();
+  await settle();
+  expect(feedback.hidden).toBe(false);
+  expect(feedback.className).toBe('settings-feedback success');
+});
 
 // The button answers with the message the server sent, or a wording for each
 // outcome when it sent none, and the class says which one it was.
@@ -200,8 +367,15 @@ it.each([
   vi.stubGlobal('fetch', mock);
   await initSettingsPage();
 
-  page.querySelector('#webhook-test-btn').click();
+  const button = page.querySelector('#webhook-test-btn');
+  button.click();
+  // The button is out of action while the request runs, or a second click would
+  // send a second test.
+  expect(button.disabled).toBe(true);
+  expect(button.textContent).toBe('Sending...');
   await settle();
+  expect(button.disabled).toBe(false);
+  expect(button.textContent.trim()).toBe('Send Test Webhook');
 
   // The test uses the saved configuration (the page says so), so it carries no
   // body: a request with the fields in it would test something without saying it.
@@ -225,10 +399,13 @@ it('reports a test that never reaches the server as a network error', async () =
   );
   await initSettingsPage();
 
-  page.querySelector('#webhook-test-btn').click();
+  const button = page.querySelector('#webhook-test-btn');
+  button.click();
   await settle();
 
   const result = page.querySelector('#webhook-test-result');
   expect(result.textContent).toBe('Network error.');
   expect(result.className).toBe('settings-test-result error');
+  expect(button.disabled).toBe(false);
+  expect(button.textContent.trim()).toBe('Send Test Webhook');
 });
