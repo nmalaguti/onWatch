@@ -1,12 +1,14 @@
 // The CSS checks read the stylesheets the pages ship. A rule is checked through
 // happy-dom's computed style, which resolves the cascade (source order,
 // specificity, !important, @media against the viewport, theme attribute
-// selectors and var()); a file a url() names is checked in the sheet's text,
-// where happy-dom can answer.
+// selectors and var()); a file that a url() names is checked by scanning the
+// sheet's text, which needs no cascade at all.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const mounted = new Set();
+
+const URL_REF = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]+))\s*\)/g;
 
 // stylesheetText returns a stylesheet's text as it ships, comments included.
 export function stylesheetText(name) {
@@ -52,5 +54,3 @@ export function urlTargets(value) {
 export function urlPath(target) {
   return target.replace(/^\{\{\s*\$?\.BasePath\s*\}\}/, '').split(/[?#]/)[0];
 }
-
-const URL_REF = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]+))\s*\)/g;
