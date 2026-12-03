@@ -37,6 +37,15 @@ def _bottom(box: dict) -> float:
     return box["y"] + box["height"]
 
 
+def _overlaps(first: dict, second: dict) -> bool:
+    return (
+        first["x"] < _right(second)
+        and second["x"] < _right(first)
+        and first["y"] < second["y"] + second["height"]
+        and second["y"] < first["y"] + first["height"]
+    )
+
+
 def _first_row(page: Page):
     """The first dashboard-tab order row, once the async list has filled it."""
     row = page.locator("#dashboard-tab-order .dashboard-tab-order-item[data-provider]").first
@@ -48,6 +57,7 @@ def test_tab_order_row_is_horizontal(authenticated_page: Page) -> None:
     page = _panel(authenticated_page, 1280, "providers").page
     row = _first_row(page)
 
+    row_box = _box(row)
     key = _box(row.locator(".dashboard-tab-order-key"))
     input_box = _box(row.locator("input.dashboard-tab-order-label"))
     move = _box(row.locator(".dashboard-tab-order-move"))
@@ -55,6 +65,10 @@ def test_tab_order_row_is_horizontal(authenticated_page: Page) -> None:
     assert abs(_center_y(key) - _center_y(input_box)) < 3
     assert abs(_center_y(move) - _center_y(input_box)) < 3
     assert move["x"] >= _right(input_box)
+    # Sharing the line is not enough: the rename input has to stay wide enough to
+    # type a tab name in, and the arrows have to stay inside the row.
+    assert input_box["width"] > 0.3 * row_box["width"]
+    assert _right(move) <= _right(row_box)
 
 
 def test_tab_order_arrows_are_side_by_side(authenticated_page: Page) -> None:
@@ -82,10 +96,13 @@ def test_tab_order_rows_restack_on_narrow_viewports(authenticated_page: Page) ->
     # than being crushed into a column.
     assert input_box["y"] >= _bottom(key) - 1
     assert input_box["width"] > 0.8 * row_box["width"]
-    # The arrows keep a line of their own below it (they follow the full-width
-    # rename in the row), so neither they nor the input are squeezed.
-    assert move["y"] >= _bottom(input_box) - 1
+    # The arrows have to stay inside the row and off the input. Where exactly they
+    # land is not pinned: they follow the full-width rename onto a line of their
+    # own today, and a stylesheet that puts them beside the name instead is just
+    # as good.
     assert move["x"] >= row_box["x"] and _right(move) <= _right(row_box)
+    assert _bottom(move) <= _bottom(row_box)
+    assert not _overlaps(move, input_box)
 
 
 def test_providers_panel_puts_its_sections_side_by_side(authenticated_page: Page) -> None:
@@ -114,29 +131,42 @@ def test_providers_panel_collapses_to_one_column(authenticated_page: Page) -> No
 
 def test_short_checkbox_lists_pair_into_two_columns(authenticated_page: Page) -> None:
     page = _panel(authenticated_page, 1280, "notifications").page
-    section = page.locator(".settings-section", has=page.locator("#notify-warning"))
-    rows = section.locator(".settings-checkbox-row-compact")
-    assert rows.count() >= 3
-
-    warning = _box(rows.nth(0))
-    critical = _box(rows.nth(1))
-    third = _box(rows.nth(2))
+    # Selected by the checkbox each row holds, not by its position among the
+    # compact rows: a row that loses the compact class must still be measured.
+    warning = _box(page.locator("label:has(#notify-warning)"))
+    critical = _box(page.locator("label:has(#notify-critical)"))
+    reset = _box(page.locator("label:has(#notify-reset)"))
 
     assert abs(_center_y(warning) - _center_y(critical)) < 4
     assert critical["x"] >= _right(warning)
-    assert third["y"] >= _bottom(warning) - 1
+    assert reset["y"] >= _bottom(warning) - 1
 
 
 def test_short_checkbox_lists_stack_on_narrow_viewports(authenticated_page: Page) -> None:
     page = _panel(authenticated_page, 640, "notifications").page
-    section = page.locator(".settings-section", has=page.locator("#notify-warning"))
-    rows = section.locator(".settings-checkbox-row-compact")
-    assert rows.count() >= 3
-
-    warning = _box(rows.nth(0))
-    critical = _box(rows.nth(1))
+    warning = _box(page.locator("label:has(#notify-warning)"))
+    critical = _box(page.locator("label:has(#notify-critical)"))
 
     assert critical["y"] >= _bottom(warning) - 1
+
+
+def test_webhook_event_options_pair_into_two_columns(authenticated_page: Page) -> None:
+    page = _panel(authenticated_page, 1280, "notifications").page
+    # The event options sit behind the webhook channel toggle, which discloses the
+    # section through syncWebhookConfigVisibility (a local hide, no save). The
+    # checkbox itself is a zero-size control painted by its label, so the label is
+    # what a user clicks.
+    page.locator("label.settings-toggle:has(#channel-webhook)").click()
+    section = page.locator("#webhook-config-section")
+    expect(section).to_be_visible()
+
+    warning = _box(section.locator("label:has(#webhook-event-warning)"))
+    critical = _box(section.locator("label:has(#webhook-event-critical)"))
+    reset = _box(section.locator("label:has(#webhook-event-reset)"))
+
+    assert abs(_center_y(warning) - _center_y(critical)) < 4
+    assert critical["x"] >= _right(warning)
+    assert reset["y"] >= _bottom(warning) - 1
 
 
 def test_provider_card_toggle_columns_are_aligned(authenticated_page: Page) -> None:
@@ -168,15 +198,41 @@ def test_provider_card_toggle_columns_are_aligned(authenticated_page: Page) -> N
     assert max(lefts) - min(lefts) <= 2
 
 
+def _apply_density(page: Page, density: str) -> None:
+    """Set the body's layout class the way setLayoutDensity does, then measure."""
+    page.evaluate(
+        """density => {
+            document.body.classList.remove('layout-compact', 'layout-normal', 'layout-default', 'layout-wide');
+            document.body.classList.add(`layout-${density}`);
+        }""",
+        density,
+    )
+
+
 def test_settings_main_uses_the_page_width(authenticated_page: Page) -> None:
     page = _panel(authenticated_page, 1000, "general").page
     narrow = _box(page.locator("main.settings-main"))["width"]
 
     page = _panel(authenticated_page, 1600, "general").page
-    wide = _box(page.locator("main.settings-main"))["width"]
+    main = page.locator("main.settings-main")
+
+    wide = _box(main)["width"]
     page_width = _box(page.locator(".settings-page"))["width"]
 
     # The old 760px pin would leave under half the page as margin and would not
     # grow between the two widths.
     assert wide > 0.6 * page_width
     assert wide > narrow + 100
+
+    # And it follows the density preference instead of a pin of its own: each of
+    # the classes style.css defines has to move the column, which a hard
+    # max-width would not.
+    _apply_density(page, "wide")
+    assert abs(_box(main)["width"] - 1100) <= 4
+    _apply_density(page, "normal")
+    assert abs(_box(main)["width"] - 1400) <= 4
+    _apply_density(page, "compact")
+    compact = _box(main)["width"]
+    # Re-read the page: a scrollbar that comes or goes with the density would
+    # change it, and the comparison is against this density's page.
+    assert compact >= 0.95 * _box(page.locator(".settings-page"))["width"]

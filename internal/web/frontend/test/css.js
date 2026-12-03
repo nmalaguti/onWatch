@@ -16,7 +16,9 @@ export function stylesheetText(name) {
 }
 
 // withoutComments drops the /* */ comments, so a commented-out url() or
-// declaration is not read as a live one.
+// declaration is not read as a live one. It does not know about strings: a /*
+// inside a quoted url() would be read as a comment start, which no stylesheet
+// here has.
 export function withoutComments(text) {
   return text.replace(/\/\*[\s\S]*?\*\//g, '');
 }
