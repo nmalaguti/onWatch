@@ -1,0 +1,14 @@
+// Guards that dashboard startup awaits initTimezoneBadge(): the call loads the saved timezone from /api/settings,
+// and a bare call lets startup carry on to the first render while that request is still in flight, so every reset
+// label and clock in it is drawn in the browser's zone instead of the saved one. A `.then(...)` chain on the call
+// waits for it too and is allowed; handing the call to anything else is not. It matches anywhere, so a test that
+// names a function initTimezoneBadge() is held to it too. Suppress one with `biome-ignore lint/plugin: <reason>`
+// on the line above.
+`initTimezoneBadge()` as $call where {
+    $call <: not within `await $_`,
+    $call <: not within `$_.then($_)`,
+    register_diagnostic(
+        span = $call,
+        message = "await initTimezoneBadge(): startup loads the saved timezone through it, so a bare call renders the first view in the browser's zone"
+    )
+}
