@@ -83,9 +83,10 @@ describe('the Ollama monthly card', () => {
     addElement('quota-grid-ollama');
     const breakdown = addElement('ollama-model-breakdown');
     const api = stubCurrentAPI();
+    // The quieter model is listed first, so only a sort puts the busiest first.
     const models = [
-      { name: 'llama3.2:8b', requestCount: 1234, cost: 0.5 },
       { name: 'qwen3:32b', requestCount: 2, cost: 0 },
+      { name: 'llama3.2:8b', requestCount: 1234, cost: 0.5 },
     ];
 
     await api.answer(ollama(monthly({ used: 7.5, limitUnknown: true }), { models }));
@@ -102,6 +103,22 @@ describe('the Ollama monthly card', () => {
     expect(rows[1].querySelector('.ollama-model-cost')).toBeNull();
 
     await api.answer(ollama(monthly({ used: 7.5, limitUnknown: true }), { models: [] }));
-    expect(breakdown.innerHTML).toBe('');
+    expect(breakdown.querySelectorAll('.ollama-model-row')).toHaveLength(0);
+    expect(breakdown.querySelector('.ollama-model-title')).toBeNull();
+  });
+
+  it('renders a model name as text, never as markup', async () => {
+    addElement('quota-grid-ollama');
+    const breakdown = addElement('ollama-model-breakdown');
+    const api = stubCurrentAPI();
+    const name = '<b>x</b> & y';
+
+    await api.answer(
+      ollama(monthly({ used: 1, limitUnknown: true }), { models: [{ name, requestCount: 3 }] }),
+    );
+
+    const row = breakdown.querySelector('.ollama-model-row');
+    expect(row.querySelector('.ollama-model-name').textContent).toBe(name);
+    expect(row.querySelector('b')).toBeNull();
   });
 });

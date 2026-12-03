@@ -31,16 +31,32 @@ describe('the Muse quota windows', () => {
     ]);
   });
 
-  it('shows the 5h window at zero before the first reading', async () => {
+  // The placeholder is what the grid shows until the first reading, and the match
+  // check compares against the same placeholder list: an empty answer must leave
+  // that card standing instead of tearing it down and rebuilding it every poll.
+  it('shows the 5h window at zero before the first reading, and keeps it there', async () => {
     const grid = addElement('quota-grid-muse');
     const api = stubCurrentAPI();
 
     await api.answer({ quotas: [] });
 
-    const cards = [...grid.querySelectorAll('.muse-card')];
-    expect(cards).toHaveLength(1);
-    expect(cards[0].dataset.quota).toBe('window_5h');
-    expect(cards[0].querySelector('.usage-percent').textContent).toBe('0.0%');
-    expect(cards[0].querySelector('.usage-fraction').textContent).toBe('0.0% used');
+    const placeholder = grid.querySelector('.muse-card');
+    expect([...grid.querySelectorAll('.muse-card')]).toHaveLength(1);
+    expect(placeholder.dataset.quota).toBe('window_5h');
+    expect(placeholder.querySelector('.usage-percent').textContent).toBe('0.0%');
+    expect(placeholder.querySelector('.usage-fraction').textContent).toBe('0.0% used');
+
+    // Still nothing to report: the same card, not a rebuilt one.
+    await api.answer({ quotas: [] });
+    expect(grid.querySelector('.muse-card')).toBe(placeholder);
+    expect(placeholder.querySelector('.usage-percent').textContent).toBe('0.0%');
+
+    // The first reading replaces it with the plan's windows.
+    await api.answer({ quotas: [quota('window_5h', 34), quota('weekly', 12.5)] });
+    expect(placeholder.isConnected).toBe(false);
+    expect([...grid.querySelectorAll('.muse-card')].map((card) => card.dataset.quota)).toEqual([
+      'window_5h',
+      'weekly',
+    ]);
   });
 });

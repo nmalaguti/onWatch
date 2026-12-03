@@ -111,6 +111,7 @@ describe('the quota cards on a provider tab', () => {
   it.each(cases)('follow the quota set the API reports ($provider)', async (c) => {
     const grid = addElement(`quota-grid-${c.provider}`);
     const api = stubCurrentAPI();
+    expect(document.querySelectorAll('[id^="quota-grid-"]')).toHaveLength(1);
 
     // The first answer draws the provider's cards into the empty grid.
     await api.answer({ quotas: c.setA });
@@ -144,5 +145,33 @@ describe('the quota cards on a provider tab', () => {
     await api.answer({ quotas: c.setA });
     expect(cardNames(grid)).toEqual(c.setA.map((q) => q.name));
     expect(cardFor(grid, first.name)).not.toBe(card);
+  });
+});
+
+// Command Code is never answered an empty quota list today, but the branch draws
+// a placeholder for one, and the match check compares against that same
+// placeholder list: an empty answer must leave the card standing rather than
+// rebuild it on every poll.
+describe('the Command Code placeholder', () => {
+  it('stands until the first reading arrives', async () => {
+    const grid = addElement('quota-grid-commandcode');
+    const api = stubCurrentAPI();
+    const reading = cases.find((c) => c.provider === 'commandcode').setA;
+
+    await api.answer({ quotas: [] });
+
+    const placeholder = grid.querySelector('[data-quota]');
+    expect(placeholder.dataset.quota).toBe('five_hour');
+    expect(placeholder.querySelector('.usage-percent').textContent).toBe('0.0%');
+
+    // Still nothing to report: the same card, not a rebuilt one.
+    await api.answer({ quotas: [] });
+    expect(grid.querySelector('[data-quota]')).toBe(placeholder);
+    expect(placeholder.querySelector('.usage-percent').textContent).toBe('0.0%');
+
+    // The first reading replaces it with the plan's windows.
+    await api.answer({ quotas: reading });
+    expect(placeholder.isConnected).toBe(false);
+    expect(cardNames(grid)).toEqual(reading.map((q) => q.name));
   });
 });
