@@ -96,14 +96,21 @@
       param += minimaxAccountParam();
     } else if (provider === "alibaba") {
       param += alibabaAccountParam();
+    } else if (provider === "anthropic") {
+      param += anthropicAccountParam();
     }
     return param;
   }
   function isAccountsOverviewMode(provider = getCurrentProvider()) {
     return provider === "codex" && State.codexAccount === "all" || provider === "minimax" && State.minimaxAccount === "all" || provider === "alibaba" && State.alibabaAccount === "all";
   }
+  function isNonDefaultAnthropicAccount(provider = getCurrentProvider()) {
+    if (provider !== "anthropic" || !State.anthropicAccount) return false;
+    const account = (State.anthropicAccounts || []).find((a) => a.accountId === State.anthropicAccount);
+    return Boolean(account && !account.isDefault);
+  }
   function shouldShowSessionsTable(provider = getCurrentProvider()) {
-    return provider !== "both" && provider !== "cursor" && provider !== "zenmux" && provider !== "api-integrations" && !isAccountsOverviewMode(provider);
+    return provider !== "both" && provider !== "cursor" && provider !== "zenmux" && provider !== "api-integrations" && !isAccountsOverviewMode(provider) && !isNonDefaultAnthropicAccount(provider);
   }
   function shouldShowCyclesTable(provider = getCurrentProvider()) {
     return provider !== "both" && provider !== "zenmux" && provider !== "api-integrations";
@@ -172,6 +179,10 @@
     codexProfiles: [],
     codexPlanType: "",
     codexQuotaNames: [],
+    // Anthropic account (Claude login) shown on the Anthropic page; null is the
+    // System default.
+    anthropicAccount: null,
+    anthropicAccounts: [],
     allProvidersCurrent: null,
     allProvidersInsights: null,
     allProvidersHistory: null,
@@ -209,16 +220,22 @@
     anthropicQuotaLabel,
     buildProviderCardDatasets,
     chartStaleMark,
+    closeModal,
+    closeProviderSettingsModal,
     fetchCodexUsage,
     fetchCurrent,
     fetchHistory,
     formatResetTime,
+    hideDetailModal,
+    initNotificationCenter,
     initSettingsPage,
     invalidateSettingsData,
     isChartSeriesKey,
     loadTimezoneFromAPI,
-    markHistoryFailureStale,
     normalizeBothQuotas,
+    openAntigravityModal,
+    openCopilotModal,
+    openProviderSettingsModal,
     processDataWithGaps,
     renderAlibabaQuotaCards,
     renderAllProvidersView,
@@ -227,11 +244,12 @@
     renderCodexQuotaCards,
     renderCommandCodeQuotaCards,
     renderCyclesTable,
-    renderOpenCodeQuotaCards,
     renderOverviewTable,
     renderProviderKPIHTML,
     setResetTimeElement,
+    setupProviderSelector,
     setupZenmuxUsage,
+    showDetailModal,
     startAutoRefresh,
     windowQuotaSampleHTML,
     zenmuxCardsHTML,
@@ -242,6 +260,32 @@
     zenmuxUsageBucketLabel,
     zenmuxUsageNumber,
     zenmuxUsageRowsHTML
+  });
+  Object.assign(globalThis, {
+    allViewEntryIsWaiting,
+    pickAnthropicAccount,
+    populateAnthropicAccountMenu,
+    quotaGridHeightKey,
+    switchAnthropicAccount,
+    requestAccountChanged,
+    chartAccountLabel,
+    markHistoryFailureStale,
+    buildInsightCardsHTML,
+    computeYMax,
+    escapeHtml,
+    fetchCycles,
+    getQuotaDisplayName,
+    legendLabelOptions,
+    openProviderSettingsModal,
+    renderAnthropicQuotaCards,
+    renderAntigravityQuotaCards,
+    renderCodexQuotaCardsForAccount,
+    renderGrokQuotaCards,
+    renderInsightCards,
+    renderInsightsRangePills,
+    renderKimiQuotaCards,
+    renderMiniMaxQuotaCards,
+    renderOpenCodeQuotaCards
   });
   function loadHiddenQuotas() {
     try {
@@ -744,6 +788,149 @@
     if (!State.alibabaAccount || State.alibabaAccount === "all") return "";
     return `&account=${encodeURIComponent(State.alibabaAccount)}`;
   }
+  function anthropicAccountParam() {
+    if (!State.anthropicAccount) return "";
+    return `&account=${encodeURIComponent(State.anthropicAccount)}`;
+  }
+  function pickAnthropicAccount(accounts, stored) {
+    if (!Array.isArray(accounts) || accounts.length === 0) return null;
+    const storedId = parseInt(stored, 10);
+    if (!isNaN(storedId) && accounts.some((a) => a.accountId === storedId)) return storedId;
+    const newest = [...accounts].sort((a, b) => String(b.lastSeenAt || "").localeCompare(String(a.lastSeenAt || "")))[0];
+    return newest.accountId;
+  }
+  async function loadAnthropicAccounts(refresh) {
+    try {
+      const res = await authFetch(`${API_BASE}/api/anthropic/accounts`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+      if (refresh) {
+        const shape = (list) => list.map((a) => `${a.accountId}:${a.label}`).join("|");
+        if (shape(accounts) === shape(State.anthropicAccounts || [])) return;
+        State.anthropicAccounts = accounts;
+      } else {
+        State.anthropicAccounts = accounts;
+        let stored = null;
+        try {
+          stored = localStorage.getItem("onwatch-anthropic-account");
+        } catch (e) {
+          stored = null;
+        }
+        State.anthropicAccount = pickAnthropicAccount(accounts, stored);
+      }
+      populateAnthropicAccountMenu();
+    } catch (e) {
+    }
+  }
+  function populateAnthropicAccountMenu() {
+    const dropdown = document.getElementById("anthropic-profile-dropdown");
+    const menu = document.getElementById("anthropic-profile-menu");
+    const label = document.getElementById("anthropic-profile-label");
+    if (!dropdown || !menu) return;
+    const accounts = State.anthropicAccounts || [];
+    const show = getCurrentProvider() === "anthropic" && accounts.length > 1;
+    dropdown.style.display = show ? "" : "none";
+    if (!show) return;
+    menu.innerHTML = "";
+    for (const account of accounts) {
+      const li = document.createElement("li");
+      const active = account.accountId === State.anthropicAccount;
+      li.className = "codex-profile-item" + (active ? " active" : "");
+      li.dataset.accountId = account.accountId;
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", active ? "true" : "false");
+      li.tabIndex = -1;
+      li.textContent = account.label || "Claude account";
+      if (account.isDefault) {
+        li.title = "System default login (~/.claude). onWatch refreshes this account's token; other Claude Code logins are read-only.";
+      }
+      const choose = () => {
+        closeAnthropicAccountMenu(true);
+        switchAnthropicAccount(account.accountId);
+      };
+      li.addEventListener("click", choose);
+      li.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          choose();
+        }
+      });
+      menu.appendChild(li);
+    }
+    const current = accounts.find((a) => a.accountId === State.anthropicAccount);
+    if (label && current) label.textContent = current.label || "Claude account";
+    const sessionsEl = document.getElementById("sessions-section");
+    if (sessionsEl) sessionsEl.hidden = isNonDefaultAnthropicAccount();
+  }
+  function switchAnthropicAccount(accountId) {
+    if (State.anthropicAccount === accountId) return;
+    State.anthropicAccount = accountId;
+    try {
+      localStorage.setItem("onwatch-anthropic-account", String(accountId));
+    } catch (e) {
+    }
+    State.anthropicSessionQuotas = [];
+    populateAnthropicAccountMenu();
+    refreshAll();
+  }
+  function closeAnthropicAccountMenu(returnFocus) {
+    const trigger = document.getElementById("anthropic-profile-trigger");
+    const menu = document.getElementById("anthropic-profile-menu");
+    if (!menu || !menu.classList.contains("open")) return;
+    menu.classList.remove("open");
+    if (trigger) {
+      trigger.setAttribute("aria-expanded", "false");
+      if (returnFocus) trigger.focus();
+    }
+  }
+  function initAnthropicAccountMenu() {
+    const trigger = document.getElementById("anthropic-profile-trigger");
+    const menu = document.getElementById("anthropic-profile-menu");
+    if (!trigger || !menu) return;
+    const items = () => Array.from(menu.querySelectorAll('[role="option"]'));
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isOpen = menu.classList.toggle("open");
+      trigger.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      if (isOpen) (menu.querySelector('[aria-selected="true"]') || items()[0])?.focus();
+    });
+    menu.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+      e.preventDefault();
+      const list = items();
+      if (list.length === 0) return;
+      const idx = list.indexOf(document.activeElement);
+      let next = 0;
+      if (e.key === "End") next = list.length - 1;
+      else if (e.key === "ArrowDown") next = idx < 0 ? 0 : (idx + 1) % list.length;
+      else if (e.key === "ArrowUp") next = idx < 0 ? list.length - 1 : (idx - 1 + list.length) % list.length;
+      list[next].focus();
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#anthropic-profile-dropdown")) closeAnthropicAccountMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAnthropicAccountMenu(menu.contains(document.activeElement));
+    });
+  }
+  function quotaGridHeightKey() {
+    const provider = new URLSearchParams(window.location.search).get("provider") || "";
+    return `onwatch-grid-h:${provider}:${Math.round(window.innerWidth / 100)}`;
+  }
+  function rememberQuotaGridHeight() {
+    const grid = document.querySelector(".quota-grid[data-provider]");
+    if (!grid || typeof ResizeObserver !== "function") return;
+    new ResizeObserver(() => {
+      if (grid.childElementCount === 0) return;
+      const height = Math.round(grid.getBoundingClientRect().height);
+      if (height <= 0) return;
+      try {
+        localStorage.setItem(quotaGridHeightKey(), String(height));
+      } catch (e) {
+      }
+    }).observe(grid);
+  }
   var insightCorrelations = [
     ["cycle_utilization", "token_budget"],
     ["tool_share", "tool_breakdown"],
@@ -857,7 +1044,7 @@
       const metric = localStorage.getItem("onwatch-api-integrations-metric");
       State.apiIntegrationsSelectedMetric = normalizeAPIIntegrationsMetric(metric);
       const activeWindow = localStorage.getItem("onwatch-api-integrations-active-window");
-      if (activeWindow) {
+      if (API_INTEGRATIONS_ACTIVE_WINDOWS.includes(activeWindow)) {
         State.apiIntegrationsActiveWindow = activeWindow;
       }
     } catch (e) {
@@ -887,6 +1074,7 @@
     }
     return `${size >= 10 || unit === 0 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`;
   }
+  var API_INTEGRATIONS_ACTIVE_WINDOWS = ["24h", "3d", "8d", "30d"];
   function parseAPIIntegrationsWindow(value = State.apiIntegrationsActiveWindow) {
     switch (value) {
       case "24h":
@@ -976,8 +1164,9 @@
     // amber
   };
   var anthropicChartColorFallback = [
-    { border: "#14B8A6", bg: "rgba(20, 184, 166, 0.08)" },
-    { border: "#EC4899", bg: "rgba(236, 72, 153, 0.08)" }
+    { border: "#EC4899", bg: "rgba(236, 72, 153, 0.08)" },
+    { border: "#84CC16", bg: "rgba(132, 204, 22, 0.08)" },
+    { border: "#14B8A6", bg: "rgba(20, 184, 166, 0.08)" }
   ];
   function zaiQuotaLabel(quotaKey, fallback) {
     const name = State.currentQuotas && State.currentQuotas[quotaKey] && State.currentQuotas[quotaKey].name;
@@ -1009,7 +1198,7 @@
     for (let i = 0; i < 2; i++) {
       const el = document.getElementById(`codex-session-col-${i}`);
       if (!el) continue;
-      const label = getCodexSessionLabel(i).replace(/ Limit$/, "");
+      const label = escapeHTML(getCodexSessionLabel(i).replace(/ Limit$/, ""));
       el.innerHTML = `${label} <span class="sort-arrow"></span>`;
     }
   }
@@ -1141,7 +1330,12 @@
     "weekly_Coding": "Weekly Coding",
     "weekly_Image": "Weekly Image",
     "weekly_Music": "Weekly Music",
-    "weekly_Speech": "Weekly Speech"
+    "weekly_Speech": "Weekly Speech",
+    // The cards and logging history key weekly pools as "wkly_" + pool name.
+    "wkly_Coding": "Weekly Coding",
+    "wkly_Image": "Weekly Image",
+    "wkly_Music": "Weekly Music",
+    "wkly_Speech": "Weekly Speech"
   };
   var minimaxChartColorMap = {
     "Coding": { border: "#F97316", bg: "rgba(249, 115, 22, 0.08)" },
@@ -1253,6 +1447,8 @@
       { label: "Monthly", groupBy: "monthly" }
     ],
     ollama: [
+      { label: "Session", groupBy: "session" },
+      { label: "Weekly", groupBy: "weekly" },
       { label: "Monthly", groupBy: "monthly" }
     ],
     muse: [
@@ -1310,6 +1506,8 @@
       "flash_lite": "Gemini Flash Lite"
     },
     ollama: {
+      session: "Session Usage",
+      weekly: "Weekly Usage",
       monthly: "Monthly Included Usage"
     },
     muse: {
@@ -1343,6 +1541,11 @@
       if (override) return override;
     }
     if (isAnthropicPerModelWeekly(quotaKey)) return anthropicQuotaLabel(quotaKey);
+    if (provider === "minimax") {
+      if (minimaxDisplayNames[quotaKey]) return minimaxDisplayNames[quotaKey];
+      const weekly = /^wkly_(.+)$/.exec(quotaKey);
+      if (weekly) return `Weekly ${minimaxDisplayNames[weekly[1]] || weekly[1]}`;
+    }
     return overviewQuotaDisplayNames[quotaKey] || quotaKey;
   }
   var peakProviderMeta = {
@@ -1363,24 +1566,25 @@
     if (!container) return;
     container.innerHTML = quotas.map((q, i) => {
       const icon = anthropicQuotaIcons[q.name] || '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>';
-      const displayName = q.displayName || anthropicQuotaLabel(q.name);
+      const displayName = escapeHTML(q.displayName || anthropicQuotaLabel(q.name));
+      const cardLabel = escapeHTML(q.cardLabel || "Utilization");
       const displayPct = q.cardPercent != null ? q.cardPercent : q.utilization || 0;
       const utilPct = displayPct.toFixed(1);
-      const cardLabel = q.cardLabel || "Utilization";
       const status = q.status || "healthy";
       const statusCfg = statusConfig[status] || statusConfig.healthy;
-      const countdownId = `countdown-anth-${q.name}`;
-      const progressId = `progress-anth-${q.name}`;
-      const percentId = `percent-anth-${q.name}`;
-      const statusId = `status-anth-${q.name}`;
-      const resetId = `reset-anth-${q.name}`;
-      return `<article class="quota-card anthropic-card${q.isStale ? " stale-card" : ""}" data-quota="${q.name}" data-provider="anthropic" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
+      const safeName = escapeHTML(q.name);
+      const countdownId = `countdown-anth-${safeName}`;
+      const progressId = `progress-anth-${safeName}`;
+      const percentId = `percent-anth-${safeName}`;
+      const statusId = `status-anth-${safeName}`;
+      const resetId = `reset-anth-${safeName}`;
+      return `<article class="quota-card anthropic-card${q.isStale ? " stale-card" : ""}" data-quota="${safeName}" data-provider="anthropic" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
       <header class="card-header">
         <h2 class="quota-title">
           <svg class="quota-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
           ${displayName}
         </h2>
-        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? formatDuration(q.timeUntilResetSeconds) : "--:--"}</span>
+        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? escapeHTML(formatDuration(q.timeUntilResetSeconds)) : "--:--"}</span>
       </header>
       <div class="progress-stats">
         <span class="usage-percent" id="${percentId}">${utilPct}%</span>
@@ -1388,16 +1592,16 @@
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(displayPct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="${progressId}" style="width: ${utilPct}%" data-status="${status}"></div>
+          <div class="progress-fill" id="${progressId}" style="width: ${utilPct}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
-      ${q.ageSeconds != null ? `<div class="card-freshness${q.isStale ? " stale" : ""}">${freshnessLabel(q)}</div>` : ""}
+      ${q.ageSeconds != null ? `<div class="card-freshness${q.isStale ? " stale" : ""}">${escapeHTML(freshnessLabel(q))}</div>` : ""}
       <footer class="card-footer">
-        <span class="status-badge" id="${statusId}" data-status="${status}">
+        <span class="status-badge" id="${statusId}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="${resetId}"${q.resetsAt ? ` data-reset-at="${q.resetsAt}"` : ""}>${q.resetsAt ? formatResetTime(q.resetsAt) : ""}</span>
+        <span class="reset-time" id="${resetId}"${q.resetsAt ? ` data-reset-at="${escapeHTML(q.resetsAt)}"` : ""}>${q.resetsAt ? escapeHTML(formatResetTime(q.resetsAt)) : ""}</span>
       </footer>
     </article>`;
     }).join("");
@@ -1471,6 +1675,39 @@
       }
     }
   }
+  var detailModalReturnFocus = null;
+  var detailModalReturnSelector = "";
+  function detailModalOpenerSelector(el) {
+    const quota = el.getAttribute("data-quota");
+    if (quota === null) return "";
+    const attr = (name, value) => `[${name}="${value.replace(/["\\]/g, "\\$&")}"]`;
+    const provider = el.getAttribute("data-provider");
+    return attr("data-quota", quota) + (provider === null ? ":not([data-provider])" : attr("data-provider", provider));
+  }
+  function showDetailModal(modal) {
+    if (!modal) return;
+    if (!modal.hidden) {
+      const closeBtn2 = modal.querySelector(".modal-close");
+      if (closeBtn2 && !modal.contains(document.activeElement)) closeBtn2.focus();
+      return;
+    }
+    const active = document.activeElement;
+    detailModalReturnFocus = active && active !== document.body && !modal.contains(active) ? active : null;
+    detailModalReturnSelector = detailModalReturnFocus ? detailModalOpenerSelector(detailModalReturnFocus) : "";
+    modal.hidden = false;
+    const closeBtn = modal.querySelector(".modal-close");
+    if (closeBtn) closeBtn.focus();
+  }
+  function hideDetailModal(modal) {
+    if (!modal || modal.hidden) return;
+    modal.hidden = true;
+    let returnTo = detailModalReturnFocus;
+    const selector = detailModalReturnSelector;
+    detailModalReturnFocus = null;
+    detailModalReturnSelector = "";
+    if (returnTo && !returnTo.isConnected) returnTo = selector ? document.querySelector(selector) : null;
+    if (returnTo && typeof returnTo.focus === "function") returnTo.focus();
+  }
   function openAnthropicModal(quotaName, providerOverride) {
     const key = `anth-${quotaName}`;
     const data = State.currentQuotas[key];
@@ -1495,7 +1732,7 @@
         <div class="modal-kpi-label">Utilization</div>
       </div>
       <div class="modal-kpi">
-        <div class="modal-kpi-value"><span class="status-badge" data-status="${data.status}"><svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>${statusCfg.label}</span></div>
+        <div class="modal-kpi-value"><span class="status-badge" data-status="${data.status}"><svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>${escapeHTML(statusCfg.label)}</span></div>
         <div class="modal-kpi-label">Status</div>
       </div>
       <div class="modal-kpi">
@@ -1516,8 +1753,7 @@
       </table>
     </div>
   `;
-    modal.hidden = false;
-    document.getElementById("modal-close").focus();
+    showDetailModal(modal);
     loadAnthropicModalChart(quotaName);
     loadAnthropicModalCycles(quotaName);
   }
@@ -1532,7 +1768,7 @@
     const rangeKey = range.toLowerCase();
     const timeUnit = ["7d", "30d", "15d"].includes(rangeKey) ? "day" : "hour";
     try {
-      const res = await authFetch(`${API_BASE}/api/history?range=${range}&provider=anthropic`);
+      const res = await authFetch(`${API_BASE}/api/history?range=${range}&provider=anthropic${anthropicAccountParam()}`);
       if (!res.ok) return;
       const data = await res.json();
       if (!Array.isArray(data) || data.length === 0) return;
@@ -1579,7 +1815,7 @@
   }
   async function loadAnthropicModalCycles(quotaName) {
     try {
-      const res = await authFetch(`${API_BASE}/api/cycles?type=${quotaName}&provider=anthropic`);
+      const res = await authFetch(`${API_BASE}/api/cycles?type=${quotaName}&provider=anthropic${anthropicAccountParam()}`);
       if (!res.ok) return;
       const cycles = await res.json();
       const tbody = document.getElementById("modal-cycles-tbody");
@@ -1609,18 +1845,18 @@
     if (!container) return;
     container.innerHTML = quotas.map((q, i) => {
       const icon = copilotQuotaIcons[q.name] || '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>';
-      const displayName = q.displayName || copilotDisplayNames[q.name] || q.name;
+      const displayName = escapeHTML(q.displayName || copilotDisplayNames[q.name] || q.name);
       const displayPct = q.cardPercent != null ? q.cardPercent : q.usagePercent || 0;
       const usagePct = displayPct.toFixed(1);
-      const cardLabel = q.cardLabel || "Usage";
+      const cardLabel = escapeHTML(q.cardLabel || "Usage");
       const status = q.status || "healthy";
       const statusCfg = statusConfig[status] || statusConfig.healthy;
-      const countdownId = `countdown-copilot-${q.name}`;
-      const progressId = `progress-copilot-${q.name}`;
-      const percentId = `percent-copilot-${q.name}`;
-      const fractionId = `fraction-copilot-${q.name}`;
-      const statusId = `status-copilot-${q.name}`;
-      const resetId = `reset-copilot-${q.name}`;
+      const countdownId = `countdown-copilot-${escapeHTML(q.name)}`;
+      const progressId = `progress-copilot-${escapeHTML(q.name)}`;
+      const percentId = `percent-copilot-${escapeHTML(q.name)}`;
+      const fractionId = `fraction-copilot-${escapeHTML(q.name)}`;
+      const statusId = `status-copilot-${escapeHTML(q.name)}`;
+      const resetId = `reset-copilot-${escapeHTML(q.name)}`;
       let fractionText = "";
       if (q.unlimited) {
         fractionText = "\u221E Unlimited";
@@ -1628,14 +1864,14 @@
         const used = q.entitlement - q.remaining;
         fractionText = `${formatNumber(used)} / ${formatNumber(q.entitlement)}`;
       }
-      return `<article class="quota-card copilot-card" data-quota="${q.name}" data-provider="copilot" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
+      return `<article class="quota-card copilot-card" data-quota="${escapeHTML(q.name)}" data-provider="copilot" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
       <header class="card-header">
         <h2 class="quota-title">
           <svg class="quota-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
           ${displayName}
           ${q.unlimited ? '<span class="unlimited-badge">\u221E</span>' : ""}
         </h2>
-        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? formatDuration(q.timeUntilResetSeconds) : "--:--"}</span>
+        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? escapeHTML(formatDuration(q.timeUntilResetSeconds)) : "--:--"}</span>
       </header>
       <div class="progress-stats">
         <span class="usage-percent" id="${percentId}">${q.unlimited ? "0" : usagePct}%</span>
@@ -1643,15 +1879,15 @@
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${q.unlimited ? 0 : Math.round(displayPct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="${progressId}" style="width: ${q.unlimited ? 0 : usagePct}%" data-status="${status}"></div>
+          <div class="progress-fill" id="${progressId}" style="width: ${q.unlimited ? 0 : usagePct}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="${statusId}" data-status="${status}">
+        <span class="status-badge" id="${statusId}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="${resetId}"${q.resetDate ? ` data-reset-at="${q.resetDate}"` : ""}>${q.resetDate ? formatResetTime(q.resetDate) : ""}</span>
+        <span class="reset-time" id="${resetId}"${q.resetDate ? ` data-reset-at="${escapeHTML(q.resetDate)}"` : ""}>${q.resetDate ? escapeHTML(formatResetTime(q.resetDate)) : ""}</span>
       </footer>
     </article>`;
     }).join("");
@@ -1750,7 +1986,7 @@
       const subtitle = minimaxSharedSubtitle(q.sharedModels);
       const displayPct = q.cardPercent != null ? q.cardPercent : q.usagePercent || 0;
       const usagePct = displayPct.toFixed(1);
-      const cardLabel = q.cardLabel || "Usage";
+      const cardLabel = escapeHTML(q.cardLabel || "Usage");
       const status = q.status || "healthy";
       const statusCfg = statusConfig[status] || statusConfig.healthy;
       const countdownId = `countdown-minimax-${cardKey}`;
@@ -1762,7 +1998,7 @@
       const subtitleId = `subtitle-minimax-${cardKey}`;
       const isWeekly = q.isWeekly || false;
       const weeklyBadge = isWeekly ? ' <span class="weekly-badge">Weekly</span>' : "";
-      return `<article class="quota-card minimax-card${isWeekly ? " minimax-weekly" : ""}" data-quota="${q.name}" data-provider="minimax" style="animation-delay: ${i * 60}ms">
+      return `<article class="quota-card minimax-card${isWeekly ? " minimax-weekly" : ""}" data-quota="${escapeHTML(q.name)}" data-provider="minimax" style="animation-delay: ${i * 60}ms">
       <header class="card-header">
         <div class="quota-title-block">
           <h2 class="quota-title">
@@ -1771,7 +2007,7 @@
           </h2>
           <div class="quota-subtitle" id="${subtitleId}"${subtitle ? "" : " hidden"}>${escapeHTML(subtitle)}</div>
         </div>
-        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? formatDuration(q.timeUntilResetSeconds) : "--:--"}</span>
+        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? escapeHTML(formatDuration(q.timeUntilResetSeconds)) : "--:--"}</span>
       </header>
       <div class="progress-stats">
         <span class="usage-percent" id="${percentId}">${usagePct}%</span>
@@ -1779,15 +2015,15 @@
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(displayPct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="${progressId}" style="width: ${usagePct}%" data-status="${status}"></div>
+          <div class="progress-fill" id="${progressId}" style="width: ${usagePct}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="${statusId}" data-status="${status}">
+        <span class="status-badge" id="${statusId}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="${resetId}"${q.resetAt ? ` data-reset-at="${q.resetAt}"` : ""}>${q.resetAt ? formatResetTime(q.resetAt) : ""}</span>
+        <span class="reset-time" id="${resetId}"${q.resetAt ? ` data-reset-at="${escapeHTML(q.resetAt)}"` : ""}>${q.resetAt ? escapeHTML(formatResetTime(q.resetAt)) : ""}</span>
       </footer>
     </article>`;
     }).join("");
@@ -1869,7 +2105,7 @@
       </div>
       <div class="modal-stat">
         <span class="modal-stat-label">Status</span>
-        <span class="modal-stat-value" data-status="${data.status}">${(statusConfig[data.status] || statusConfig.healthy).label}</span>
+        <span class="modal-stat-value" data-status="${escapeHTML(data.status)}">${(statusConfig[data.status] || statusConfig.healthy).label}</span>
       </div>
       <div class="modal-stat">
         <span class="modal-stat-label">Resets In</span>
@@ -1885,9 +2121,7 @@
       <tbody id="modal-cycles-tbody"><tr><td colspan="4">Loading...</td></tr></tbody>
     </table>
   `;
-    modal.classList.add("open");
-    document.body.classList.add("modal-open");
-    modal.querySelector(".modal-close")?.focus();
+    showDetailModal(modal);
     loadCopilotModalChart(quotaName);
     loadCopilotModalCycles(quotaName);
   }
@@ -2013,28 +2247,28 @@
     if (!container) return;
     container.innerHTML = quotas.map((q, i) => {
       const icon = getAntigravityIcon(q.modelId);
-      const displayName = q.displayName || q.label || q.modelId;
+      const displayName = escapeHTML(q.displayName || q.label || q.modelId);
       const displayPct = q.cardPercent != null ? q.cardPercent : q.usagePercent || 0;
       const usagePct = displayPct.toFixed(1);
-      const cardLabel = q.cardLabel || "Usage";
+      const cardLabel = escapeHTML(q.cardLabel || "Usage");
       const status = q.status || "healthy";
       const statusCfg = statusConfig[status] || statusConfig.healthy;
-      const countdownId = `countdown-antigravity-${q.modelId}`;
-      const progressId = `progress-antigravity-${q.modelId}`;
-      const percentId = `percent-antigravity-${q.modelId}`;
-      const fractionId = `fraction-antigravity-${q.modelId}`;
-      const statusId = `status-antigravity-${q.modelId}`;
-      const resetId = `reset-antigravity-${q.modelId}`;
+      const countdownId = `countdown-antigravity-${escapeHTML(q.modelId)}`;
+      const progressId = `progress-antigravity-${escapeHTML(q.modelId)}`;
+      const percentId = `percent-antigravity-${escapeHTML(q.modelId)}`;
+      const fractionId = `fraction-antigravity-${escapeHTML(q.modelId)}`;
+      const statusId = `status-antigravity-${escapeHTML(q.modelId)}`;
+      const resetId = `reset-antigravity-${escapeHTML(q.modelId)}`;
       const remainingPct = (q.remainingPercent || 0).toFixed(1);
       const fractionText = q.cardPercent != null ? `${cardLabel}` : `${remainingPct}% remaining`;
-      return `<article class="quota-card antigravity-card" data-quota="${q.modelId}" data-provider="antigravity" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
+      return `<article class="quota-card antigravity-card" data-quota="${escapeHTML(q.modelId)}" data-provider="antigravity" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
       <header class="card-header">
         <h2 class="quota-title">
           <svg class="quota-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
           ${displayName}
           ${q.isExhausted ? '<span class="exhausted-badge">Exhausted</span>' : ""}
         </h2>
-        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? formatDuration(q.timeUntilResetSeconds) : "--:--"}</span>
+        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? escapeHTML(formatDuration(q.timeUntilResetSeconds)) : "--:--"}</span>
       </header>
       <div class="progress-stats">
         <span class="usage-percent" id="${percentId}">${usagePct}%</span>
@@ -2042,15 +2276,15 @@
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(displayPct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="${progressId}" style="width: ${usagePct}%" data-status="${status}"></div>
+          <div class="progress-fill" id="${progressId}" style="width: ${usagePct}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="${statusId}" data-status="${status}">
+        <span class="status-badge" id="${statusId}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="${resetId}"${q.resetTime ? ` data-reset-at="${q.resetTime}"` : ""}>${q.resetTime ? formatResetTime(q.resetTime) : ""}</span>
+        <span class="reset-time" id="${resetId}"${q.resetTime ? ` data-reset-at="${escapeHTML(q.resetTime)}"` : ""}>${q.resetTime ? escapeHTML(formatResetTime(q.resetTime)) : ""}</span>
       </footer>
     </article>`;
     }).join("");
@@ -2136,29 +2370,29 @@
       return;
     }
     container.innerHTML = quotas.map((q, i) => {
-      const displayName = q.displayName || geminiDisplayNames[q.modelId] || q.modelId;
-      const membersText = q.members && q.members.length > 0 ? q.members.join(", ") : "";
+      const displayName = escapeHTML(q.displayName || geminiDisplayNames[q.modelId] || q.modelId);
+      const membersText = escapeHTML(q.members && q.members.length > 0 ? q.members.join(", ") : "");
       const displayPct = q.cardPercent != null ? q.cardPercent : q.usagePercent || 0;
       const usagePct = displayPct.toFixed(1);
-      const cardLabel = q.cardLabel || "Usage";
+      const cardLabel = escapeHTML(q.cardLabel || "Usage");
       const status = q.status || "healthy";
       const statusCfg = statusConfig[status] || statusConfig.healthy;
-      const countdownId = `countdown-gemini-${q.modelId}`;
-      const progressId = `progress-gemini-${q.modelId}`;
-      const percentId = `percent-gemini-${q.modelId}`;
-      const fractionId = `fraction-gemini-${q.modelId}`;
-      const statusId = `status-gemini-${q.modelId}`;
-      const resetId = `reset-gemini-${q.modelId}`;
+      const countdownId = `countdown-gemini-${escapeHTML(q.modelId)}`;
+      const progressId = `progress-gemini-${escapeHTML(q.modelId)}`;
+      const percentId = `percent-gemini-${escapeHTML(q.modelId)}`;
+      const fractionId = `fraction-gemini-${escapeHTML(q.modelId)}`;
+      const statusId = `status-gemini-${escapeHTML(q.modelId)}`;
+      const resetId = `reset-gemini-${escapeHTML(q.modelId)}`;
       const remainingPct = (q.remainingPercent || (q.remainingFraction != null ? q.remainingFraction * 100 : 0)).toFixed(1);
       const fractionText = q.cardPercent != null ? cardLabel : `${remainingPct}% remaining`;
-      return `<article class="quota-card gemini-card" data-quota="${q.modelId}" data-provider="gemini" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
+      return `<article class="quota-card gemini-card" data-quota="${escapeHTML(q.modelId)}" data-provider="gemini" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
       <header class="card-header">
         <h2 class="quota-title">
           <svg class="quota-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
           ${displayName}
           ${q.isExhausted ? '<span class="exhausted-badge">Exhausted</span>' : ""}
         </h2>
-        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? formatDuration(q.timeUntilResetSeconds) : "--:--"}</span>
+        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? escapeHTML(formatDuration(q.timeUntilResetSeconds)) : "--:--"}</span>
       </header>
       ${membersText ? `<div class="family-members" style="font-size:0.75rem;opacity:0.7;margin:-4px 0 4px 0;padding:0 16px">${membersText}</div>` : ""}
       <div class="progress-stats">
@@ -2167,15 +2401,15 @@
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(displayPct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="${progressId}" style="width: ${usagePct}%" data-status="${status}"></div>
+          <div class="progress-fill" id="${progressId}" style="width: ${usagePct}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="${statusId}" data-status="${status}">
+        <span class="status-badge" id="${statusId}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="${resetId}"${q.resetTime ? ` data-reset-at="${q.resetTime}"` : ""}>${q.resetTime ? formatResetTime(q.resetTime) : ""}</span>
+        <span class="reset-time" id="${resetId}"${q.resetTime ? ` data-reset-at="${escapeHTML(q.resetTime)}"` : ""}>${q.resetTime ? escapeHTML(formatResetTime(q.resetTime)) : ""}</span>
       </footer>
     </article>`;
     }).join("");
@@ -2290,13 +2524,13 @@
     </div>
     <div class="progress-wrapper">
       <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(credits.percent || 0)}" aria-valuemin="0" aria-valuemax="100">
-        <div class="progress-fill" id="progress-openrouter-credits" style="width: ${usagePct}%" data-status="${status}"></div>
+        <div class="progress-fill" id="progress-openrouter-credits" style="width: ${usagePct}%" data-status="${escapeHTML(status)}"></div>
       </div>
     </div>
     <footer class="card-footer">
-      <span class="status-badge" id="status-openrouter-credits" data-status="${status}">
+      <span class="status-badge" id="status-openrouter-credits" data-status="${escapeHTML(status)}">
         <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-        ${statusCfg.label}
+        ${escapeHTML(statusCfg.label)}
       </span>
       <span class="reset-time" id="reset-openrouter-credits">${hasLimit ? "Remaining: " + remainStr : ""}</span>
     </footer>
@@ -2386,7 +2620,7 @@
         <div class="quota-title-block">
           <h2 class="quota-title">
             <svg class="quota-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
-            ${field.label}
+            ${escapeHTML(field.label)}
           </h2>
           ${field.primary ? peakChipHTML(provider) : ""}
         </div>
@@ -2416,7 +2650,7 @@
         const status = balance.status || "healthy";
         const statusCfg = statusConfig[status] || statusConfig.healthy;
         statusEl.setAttribute("data-status", status);
-        statusEl.innerHTML = `<svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>${statusCfg.label}`;
+        statusEl.innerHTML = `<svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>${escapeHTML(statusCfg.label)}`;
       }
     });
   }
@@ -2439,7 +2673,8 @@
     return "healthy";
   }
   function openAntigravityModal(groupKey, providerOverride) {
-    const key = `antigravity-${groupKey}`;
+    const provider = providerOverride === "gemini" ? "gemini" : "antigravity";
+    const key = `${provider}-${groupKey}`;
     const data = State.currentQuotas[key];
     if (!data) return;
     const modal = document.getElementById("detail-modal");
@@ -2462,7 +2697,7 @@
       </div>
       <div class="modal-stat">
         <span class="modal-stat-label">Status</span>
-        <span class="modal-stat-value" data-status="${data.status}">${(statusConfig[data.status] || statusConfig.healthy).label}</span>
+        <span class="modal-stat-value" data-status="${escapeHTML(data.status)}">${(statusConfig[data.status] || statusConfig.healthy).label}</span>
       </div>
       <div class="modal-stat">
         <span class="modal-stat-label">Resets In</span>
@@ -2478,17 +2713,16 @@
       <tbody id="modal-cycles-tbody"><tr><td colspan="4">Loading...</td></tr></tbody>
     </table>
   `;
-    modal.classList.add("open");
-    document.body.classList.add("modal-open");
-    modal.querySelector(".modal-close")?.focus();
-    loadAntigravityModalChart(groupKey);
-    loadAntigravityModalCycles(groupKey);
+    showDetailModal(modal);
+    if (provider === "gemini") {
+      loadGeminiModalChart(groupKey);
+    } else {
+      loadAntigravityModalChart(groupKey);
+    }
+    loadAntigravityModalCycles(groupKey, provider);
   }
   async function loadAntigravityModalChart(groupKey) {
     const range = State.currentRange || "6h";
-    const rangeKey = range.toLowerCase();
-    const timeUnit = ["7d", "30d", "15d"].includes(rangeKey) ? "day" : "hour";
-    const colors = getThemeColors();
     try {
       const res = await authFetch(`${API_BASE}/api/history?range=${range}&provider=antigravity`);
       if (!res.ok) return;
@@ -2497,44 +2731,64 @@
       if (!ctx || !data.datasets) return;
       const modelDataset = data.datasets.find((ds) => ds.modelId === groupKey);
       if (!modelDataset) return;
-      if (State.modalChart) State.modalChart.destroy();
       const labels = data.labels || [];
       const rawData = (modelDataset.data || []).map((y, i) => ({ x: new Date(labels[i]), y }));
-      const processed = processDataWithGaps(rawData, range);
-      const borderColor = "#6e40c9";
-      State.modalChart = new Chart(ctx, {
-        type: "line",
-        data: {
-          datasets: [{
-            label: modelDataset.label || groupKey,
-            data: processed.data,
-            borderColor,
-            backgroundColor: "rgba(110, 64, 201, 0.1)",
-            tension: 0.3,
-            borderWidth: 2.5,
-            pointRadius: processed.pointRadii,
-            pointHoverRadius: 5,
-            fill: true,
-            spanGaps: true,
-            segment: getSegmentStyle(processed.gapSegments, borderColor)
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: {
-            x: { type: "time", time: { unit: timeUnit, displayFormats: { minute: "HH:mm", hour: ["7d", "30d", "15d", "24h", "3d"].includes(rangeKey) ? "MMM d, HH:mm" : "HH:mm", day: "MMM d" } }, grid: { color: colors.grid, drawBorder: false }, ticks: { color: colors.text, maxTicksLimit: 6, source: "auto" }, title: { display: true, text: "Time" } },
-            y: { beginAtZero: true, max: 100, title: { display: true, text: "Usage %" } }
-          }
-        }
-      });
+      renderPercentModalChart(ctx, modelDataset.label || groupKey, rawData, range);
     } catch (err) {
     }
   }
-  async function loadAntigravityModalCycles(groupKey) {
+  function renderPercentModalChart(ctx, label, rawData, range) {
+    const rangeKey = range.toLowerCase();
+    const timeUnit = ["7d", "30d", "15d"].includes(rangeKey) ? "day" : "hour";
+    const colors = getThemeColors();
+    if (State.modalChart) State.modalChart.destroy();
+    const processed = processDataWithGaps(rawData, range);
+    const borderColor = "#6e40c9";
+    State.modalChart = new Chart(ctx, {
+      type: "line",
+      data: {
+        datasets: [{
+          label,
+          data: processed.data,
+          borderColor,
+          backgroundColor: "rgba(110, 64, 201, 0.1)",
+          tension: 0.3,
+          borderWidth: 2.5,
+          pointRadius: processed.pointRadii,
+          pointHoverRadius: 5,
+          fill: true,
+          spanGaps: true,
+          segment: getSegmentStyle(processed.gapSegments, borderColor)
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { type: "time", time: { unit: timeUnit, displayFormats: { minute: "HH:mm", hour: ["7d", "30d", "15d", "24h", "3d"].includes(rangeKey) ? "MMM d, HH:mm" : "HH:mm", day: "MMM d" } }, grid: { color: colors.grid, drawBorder: false }, ticks: { color: colors.text, maxTicksLimit: 6, source: "auto" }, title: { display: true, text: "Time", color: colors.text } },
+          y: { beginAtZero: true, max: 100, grid: { color: colors.grid, drawBorder: false }, ticks: { color: colors.text }, title: { display: true, text: "Usage %", color: colors.text } }
+        }
+      }
+    });
+  }
+  async function loadGeminiModalChart(familyId) {
+    const range = State.currentRange || "6h";
     try {
-      const res = await authFetch(`${API_BASE}/api/cycle-overview?groupBy=${groupKey}&provider=antigravity`);
+      const res = await authFetch(`${API_BASE}/api/history?range=${range}&provider=gemini`);
+      if (!res.ok) return;
+      const rows = await res.json();
+      const ctx = document.getElementById("modal-chart")?.getContext("2d");
+      if (!ctx || !Array.isArray(rows)) return;
+      const rawData = rows.filter((row) => typeof row[familyId] === "number").map((row) => ({ x: new Date(row.capturedAt), y: row[familyId] }));
+      if (rawData.length === 0) return;
+      renderPercentModalChart(ctx, geminiDisplayNames[familyId] || familyId, rawData, range);
+    } catch (err) {
+    }
+  }
+  async function loadAntigravityModalCycles(groupKey, provider = "antigravity") {
+    try {
+      const res = await authFetch(`${API_BASE}/api/cycle-overview?groupBy=${encodeURIComponent(groupKey)}&provider=${provider}`);
       if (!res.ok) return;
       const data = await res.json();
       const tbody = document.getElementById("modal-cycles-tbody");
@@ -2650,18 +2904,18 @@
     }
     container.innerHTML = sourceNoteHTML + visibleQuotas.map((q, i) => {
       const icon = anthropicQuotaIcons[q.name] || '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>';
-      const displayName = q.displayName || codexDisplayNames[q.name] || q.name;
+      const displayName = escapeHTML(q.displayName || codexDisplayNames[q.name] || q.name);
       const cardPercent = q.cardPercent != null ? q.cardPercent : q.utilization || 0;
       const utilPct = cardPercent.toFixed(1);
-      const cardLabel = q.cardLabel || "Utilization";
+      const cardLabel = escapeHTML(q.cardLabel || "Utilization");
       const status = q.status || "healthy";
       const statusCfg = statusConfig[status] || statusConfig.healthy;
-      const countdownId = `countdown-codex-${q.name}`;
-      const progressId = `progress-codex-${q.name}`;
-      const percentId = `percent-codex-${q.name}`;
-      const statusId = `status-codex-${q.name}`;
-      const resetId = `reset-codex-${q.name}`;
-      return `<article class="quota-card codex-card${q.isStale ? " stale-card" : ""}" data-quota="${q.name}" data-provider="codex" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
+      const countdownId = `countdown-codex-${escapeHTML(q.name)}`;
+      const progressId = `progress-codex-${escapeHTML(q.name)}`;
+      const percentId = `percent-codex-${escapeHTML(q.name)}`;
+      const statusId = `status-codex-${escapeHTML(q.name)}`;
+      const resetId = `reset-codex-${escapeHTML(q.name)}`;
+      return `<article class="quota-card codex-card${q.isStale ? " stale-card" : ""}" data-quota="${escapeHTML(q.name)}" data-provider="codex" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
       <header class="card-header">
         <h2 class="quota-title">
           <svg class="quota-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
@@ -2669,7 +2923,7 @@
           ${codexAutoStartBadge(q.name)}
           ${i === 0 ? resetsHTML : ""}
         </h2>
-        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? formatDuration(q.timeUntilResetSeconds) : "--:--"}</span>
+        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? escapeHTML(formatDuration(q.timeUntilResetSeconds)) : "--:--"}</span>
       </header>
       <div class="progress-stats">
         <span class="usage-percent" id="${percentId}">${utilPct}%</span>
@@ -2677,16 +2931,16 @@
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(cardPercent)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="${progressId}" style="width: ${utilPct}%" data-status="${status}"></div>
+          <div class="progress-fill" id="${progressId}" style="width: ${utilPct}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
-      ${q.ageSeconds != null ? `<div class="card-freshness${q.isStale ? " stale" : ""}">${freshnessLabel(q)}</div>` : ""}
+      ${q.ageSeconds != null ? `<div class="card-freshness${q.isStale ? " stale" : ""}">${escapeHTML(freshnessLabel(q))}</div>` : ""}
       <footer class="card-footer">
-        <span class="status-badge" id="${statusId}" data-status="${status}">
+        <span class="status-badge" id="${statusId}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="${resetId}"${q.resetsAt ? ` data-reset-at="${q.resetsAt}"` : ""}>${q.resetsAt ? formatResetTime(q.resetsAt) : ""}</span>
+        <span class="reset-time" id="${resetId}"${q.resetsAt ? ` data-reset-at="${escapeHTML(q.resetsAt)}"` : ""}>${q.resetsAt ? escapeHTML(formatResetTime(q.resetsAt)) : ""}</span>
       </footer>
     </article>`;
     }).join("");
@@ -2746,14 +3000,14 @@
     cardsDiv.className = "codex-account-cards";
     cardsDiv.innerHTML = visibleQuotas.map((q, i) => {
       const icon = anthropicQuotaIcons[q.name] || '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>';
-      const displayName = q.displayName || codexDisplayNames[q.name] || q.name;
+      const displayName = escapeHTML(q.displayName || codexDisplayNames[q.name] || q.name);
       const cardPercent = q.cardPercent != null ? q.cardPercent : q.utilization || 0;
       const utilPct = cardPercent.toFixed(1);
-      const cardLabel = q.cardLabel || "Utilization";
+      const cardLabel = escapeHTML(q.cardLabel || "Utilization");
       const status = q.status || "healthy";
       const statusCfg = statusConfig[status] || statusConfig.healthy;
-      const cardKey = `codex-${safeAccountId}-${q.name}`;
-      return `<article class="quota-card codex-card${q.isStale ? " stale-card" : ""}" id="card-${cardKey}" data-quota="${q.name}" data-provider="codex" data-account-id="${accountId}" aria-label="${escapeHTML(`${accountName} ${displayName}`)}" style="animation-delay: ${i * 60}ms">
+      const cardKey = `codex-${safeAccountId}-${escapeHTML(q.name)}`;
+      return `<article class="quota-card codex-card${q.isStale ? " stale-card" : ""}" id="card-${cardKey}" data-quota="${escapeHTML(q.name)}" data-provider="codex" data-account-id="${escapeHTML(accountId)}" aria-label="${escapeHTML(accountName)} ${displayName}" style="animation-delay: ${i * 60}ms">
       <header class="card-header">
         <h2 class="quota-title">
           <svg class="quota-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
@@ -2768,16 +3022,16 @@
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(cardPercent)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="progress-${cardKey}" style="width: ${utilPct}%" data-status="${status}"></div>
+          <div class="progress-fill" id="progress-${cardKey}" style="width: ${utilPct}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
-      ${q.ageSeconds != null ? `<div class="card-freshness${q.isStale ? " stale" : ""}">${freshnessLabel(q)}</div>` : ""}
+      ${q.ageSeconds != null ? `<div class="card-freshness${q.isStale ? " stale" : ""}">${escapeHTML(freshnessLabel(q))}</div>` : ""}
       <footer class="card-footer">
-        <span class="status-badge" id="status-${cardKey}" data-status="${status}">
+        <span class="status-badge" id="status-${cardKey}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="reset-${cardKey}"${q.resetsAt ? ` data-reset-at="${q.resetsAt}"` : ""}>${q.resetsAt ? formatResetTime(q.resetsAt) : ""}</span>
+        <span class="reset-time" id="reset-${cardKey}"${q.resetsAt ? ` data-reset-at="${escapeHTML(q.resetsAt)}"` : ""}>${q.resetsAt ? escapeHTML(formatResetTime(q.resetsAt)) : ""}</span>
       </footer>
     </article>`;
     }).join("");
@@ -2878,7 +3132,7 @@
         <div class="modal-kpi-label">${modalLabel}</div>
       </div>
       <div class="modal-kpi">
-        <div class="modal-kpi-value"><span class="status-badge" data-status="${data.status}"><svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>${statusCfg.label}</span></div>
+        <div class="modal-kpi-value"><span class="status-badge" data-status="${data.status}"><svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>${escapeHTML(statusCfg.label)}</span></div>
         <div class="modal-kpi-label">Status</div>
       </div>
       <div class="modal-kpi">
@@ -2898,8 +3152,7 @@
       </table>
     </div>
   `;
-    modal.hidden = false;
-    document.getElementById("modal-close").focus();
+    showDetailModal(modal);
     loadCodexModalChart(quotaName);
     loadCodexModalCycles(quotaName);
   }
@@ -3122,7 +3375,7 @@
     const style = getComputedStyle(document.documentElement);
     const isDark = document.documentElement.getAttribute("data-theme") !== "light";
     return {
-      grid: style.getPropertyValue("--border-light").trim() || (isDark ? "#2A2E37" : "#F0F1F3"),
+      grid: style.getPropertyValue("--border-light").trim() || (isDark ? "#212121" : "#E8ECF1"),
       text: style.getPropertyValue("--text-muted").trim() || (isDark ? "#8891A0" : "#6B7280"),
       outline: style.getPropertyValue("--border-default").trim(),
       surfaceContainer: style.getPropertyValue("--surface-card").trim(),
@@ -3472,7 +3725,7 @@
     if (detailsEl && data.usageDetails && data.usageDetails.length > 0) {
       detailsEl.innerHTML = data.usageDetails.map(
         (d) => `<div class="usage-detail-row">
-        <span class="usage-detail-model">${d.modelCode || d.ModelCode}</span>
+        <span class="usage-detail-model">${escapeHTML(d.modelCode || d.ModelCode)}</span>
         <span class="usage-detail-count">${formatNumber(d.usage || d.Usage)}</span>
       </div>`
       ).join("");
@@ -3495,6 +3748,9 @@
   function startCountdowns() {
     if (State.countdownInterval) clearInterval(State.countdownInterval);
     State.countdownInterval = setInterval(() => {
+      document.querySelectorAll(".countdown:not([title])").forEach((el) => {
+        el.title = "Time until this limit resets";
+      });
       Object.keys(State.currentQuotas).forEach((type) => {
         const data = State.currentQuotas[type];
         if (data && data.timeUntilResetSeconds > 0) {
@@ -3529,7 +3785,7 @@
       const pctStr = pct.toFixed(1);
       const status = q.status || getQuotaStatus(pct);
       const name = q.name || "credits";
-      const label = name === "credits" ? "Credits" : window.GrokDisplayName ? window.GrokDisplayName(name) : name;
+      const label = escapeHTML(name === "credits" ? "Credits" : window.GrokDisplayName ? window.GrokDisplayName(name) : name);
       const resetsAt = q.resets_at || q.resetsAt || "";
       const cdSecs = resetsAt ? Math.max(0, Math.floor((new Date(resetsAt).getTime() - Date.now()) / 1e3)) : 0;
       const cdText = cdSecs > 0 ? formatDuration(cdSecs) : "--:--";
@@ -3548,23 +3804,23 @@
             ${label}
           </h2>
         </div>
-        <span class="countdown" id="countdown-grok-${name}"${resetsAt ? ` data-reset-at="${resetsAt}"` : ' style="display:none"'}>${cdText}</span>
+        <span class="countdown" id="countdown-grok-${escapeHTML(name)}"${resetsAt ? ` data-reset-at="${escapeHTML(resetsAt)}"` : ' style="display:none"'}>${cdText}</span>
       </header>
       <div class="progress-stats">
-        <span class="usage-percent" id="percent-grok-${name}">${pctStr}%</span>
-        <span class="usage-fraction" id="fraction-grok-${name}">utilization</span>
+        <span class="usage-percent" id="percent-grok-${escapeHTML(name)}">${pctStr}%</span>
+        <span class="usage-fraction" id="fraction-grok-${escapeHTML(name)}">Utilization</span>
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="progress-grok-${name}" style="width:${pctStr}%" data-status="${status}"></div>
+          <div class="progress-fill" id="progress-grok-${escapeHTML(name)}" style="width:${pctStr}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="status-grok-${name}" data-status="${status}">
+        <span class="status-badge" id="status-grok-${escapeHTML(name)}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="reset-grok-${name}"${resetsAt ? ` data-reset-at="${resetsAt}"` : ""}>${resetsAt ? formatResetTime(resetsAt) : ""}</span>
+        <span class="reset-time" id="reset-grok-${escapeHTML(name)}"${resetsAt ? ` data-reset-at="${escapeHTML(resetsAt)}"` : ""}>${resetsAt ? escapeHTML(formatResetTime(resetsAt)) : ""}</span>
       </footer>
     `;
       container.appendChild(card);
@@ -3623,7 +3879,7 @@
       const pctStr = pct.toFixed(1);
       const status = q.status || getQuotaStatus(pct);
       const name = q.name || "seven_day";
-      const label = q.displayName || q.label || kimiDisplayName(name);
+      const label = escapeHTML(q.displayName || q.label || kimiDisplayName(name));
       const resetsAt = q.resets_at || q.resetsAt || "";
       const cdSecs = resetsAt ? Math.max(0, Math.floor((new Date(resetsAt).getTime() - Date.now()) / 1e3)) : 0;
       const cdText = cdSecs > 0 ? formatDuration(cdSecs) : "--:--";
@@ -3642,23 +3898,23 @@
             ${label}
           </h2>
         </div>
-        <span class="countdown" id="countdown-kimi-${name}"${resetsAt ? ` data-reset-at="${resetsAt}"` : ' style="display:none"'}>${cdText}</span>
+        <span class="countdown" id="countdown-kimi-${escapeHTML(name)}"${resetsAt ? ` data-reset-at="${escapeHTML(resetsAt)}"` : ' style="display:none"'}>${cdText}</span>
       </header>
       <div class="progress-stats">
-        <span class="usage-percent" id="percent-kimi-${name}">${pctStr}%</span>
-        <span class="usage-fraction" id="fraction-kimi-${name}">utilization</span>
+        <span class="usage-percent" id="percent-kimi-${escapeHTML(name)}">${pctStr}%</span>
+        <span class="usage-fraction" id="fraction-kimi-${escapeHTML(name)}">Utilization</span>
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="progress-kimi-${name}" style="width:${pctStr}%" data-status="${status}"></div>
+          <div class="progress-fill" id="progress-kimi-${escapeHTML(name)}" style="width:${pctStr}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="status-kimi-${name}" data-status="${status}">
+        <span class="status-badge" id="status-kimi-${escapeHTML(name)}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="reset-kimi-${name}"${resetsAt ? ` data-reset-at="${resetsAt}"` : ""}>${resetsAt ? formatResetTime(resetsAt) : ""}</span>
+        <span class="reset-time" id="reset-kimi-${escapeHTML(name)}"${resetsAt ? ` data-reset-at="${escapeHTML(resetsAt)}"` : ""}>${resetsAt ? escapeHTML(formatResetTime(resetsAt)) : ""}</span>
       </footer>
     `;
       container.appendChild(card);
@@ -3742,26 +3998,27 @@
     const container = document.getElementById(containerId);
     if (!container) return;
     if (!Array.isArray(quotas) || quotas.length === 0) {
-      container.innerHTML = '<p class="empty-state">No OpenCode data available</p>';
+      container.innerHTML = '<p class="empty-state">No OpenCode Go data available</p>';
       return;
     }
     container.innerHTML = quotas.map((q, i) => {
       const icon = '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>';
-      const displayName = q.displayName || opencodeDisplayNames[q.name] || q.name;
+      const displayName = escapeHTML(q.displayName || opencodeDisplayNames[q.name] || q.name);
+      const safeName = escapeHTML(q.name);
       const displayPct = q.cardPercent != null ? q.cardPercent : q.utilization || 0;
       const usagePct = displayPct.toFixed(1);
       const status = q.status || "healthy";
       const statusCfg = statusConfig[status] || statusConfig.healthy;
-      const progressId = `progress-opencode-${q.name}`;
-      const percentId = `percent-opencode-${q.name}`;
-      const fractionId = `fraction-opencode-${q.name}`;
-      const statusId = `status-opencode-${q.name}`;
-      const resetId = `reset-opencode-${q.name}`;
-      const countdownId = `countdown-opencode-${q.name}`;
+      const progressId = `progress-opencode-${safeName}`;
+      const percentId = `percent-opencode-${safeName}`;
+      const fractionId = `fraction-opencode-${safeName}`;
+      const statusId = `status-opencode-${safeName}`;
+      const resetId = `reset-opencode-${safeName}`;
+      const countdownId = `countdown-opencode-${safeName}`;
       const cardLabel = openCodeCardLabel(q);
       const statusNote = openCodeStatusNote(q);
       const statusTitle = statusNote ? ` title="${escapeHTML(statusNote)}"` : "";
-      return `<article class="quota-card opencode-card" data-quota="${q.name}" data-provider="opencode" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
+      return `<article class="quota-card opencode-card" data-quota="${safeName}" data-provider="opencode" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
       <header class="card-header">
         <div class="quota-title-block">
           <h2 class="quota-title">
@@ -3770,7 +4027,7 @@
           </h2>
           ${i === 0 ? peakChipHTML("opencode") : ""}
         </div>
-        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? formatDuration(q.timeUntilResetSeconds) : "--:--"}</span>
+        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? escapeHTML(formatDuration(q.timeUntilResetSeconds)) : "--:--"}</span>
       </header>
       <div class="progress-stats">
         <span class="usage-percent" id="${percentId}">${usagePct}%</span>
@@ -3778,15 +4035,15 @@
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(displayPct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="${progressId}" style="width: ${usagePct}%" data-status="${status}"></div>
+          <div class="progress-fill" id="${progressId}" style="width: ${usagePct}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="${statusId}" data-status="${status}"${statusTitle}>
+        <span class="status-badge" id="${statusId}" data-status="${escapeHTML(status)}"${statusTitle}>
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
           ${escapeHTML(statusNote ? statusNote : statusCfg.label)}
         </span>
-        <span class="reset-time" id="${resetId}"${q.resetsAt ? ` data-reset-at="${q.resetsAt}"` : ""}>${q.resetsAt ? formatResetTime(q.resetsAt) : ""}</span>
+        <span class="reset-time" id="${resetId}"${q.resetsAt ? ` data-reset-at="${escapeHTML(q.resetsAt)}"` : ""}>${q.resetsAt ? escapeHTML(formatResetTime(q.resetsAt)) : ""}</span>
       </footer>
     </article>`;
     }).join("");
@@ -3870,28 +4127,40 @@
       }
     }
   }
-  var ollamaQuotaOrder = ["monthly"];
+  var ollamaQuotaOrder = ["session", "weekly", "monthly"];
   var ollamaDisplayNames = {
+    session: "Session Usage",
+    weekly: "Weekly Usage",
     monthly: "Monthly Included Usage"
   };
   var ollamaChartColorMap = {
+    session: { border: "#2563eb", bg: "rgba(37, 99, 235, 0.08)" },
+    weekly: { border: "#9333ea", bg: "rgba(147, 51, 234, 0.08)" },
     monthly: { border: "#0D9488", bg: "rgba(13, 148, 136, 0.08)" }
   };
   var ollamaChartColorFallback = [
     { border: "#2563eb", bg: "rgba(37, 99, 235, 0.08)" },
     { border: "#9333ea", bg: "rgba(147, 51, 234, 0.08)" }
   ];
+  var ollamaUnknownStatus = { label: "Unknown", icon: "M12 8h.01M12 12v4" };
   function ollamaFormatUsd(value) {
     const v = Number(value) || 0;
     if (v > 0 && v < 0.01) return "$" + v.toFixed(3);
     return "$" + v.toFixed(2);
   }
+  function ollamaLimitUnknown(quota) {
+    return quota.format !== "percent" && (quota.limitUnknown === true || quota.limitUnknown == null && !quota.limit);
+  }
+  function ollamaUtilizationUnknown(quota) {
+    return quota.utilizationUnknown === true || ollamaLimitUnknown(quota);
+  }
   function ollamaCardLabel(quota) {
+    if (quota.format === "percent") return quota.cardLabel || "Utilization";
     const used = quota.used || 0;
-    if (quota.limitUnknown || !quota.limit) {
+    if (ollamaLimitUnknown(quota)) {
       return ollamaFormatUsd(used) + " used";
     }
-    return ollamaFormatUsd(used) + " / " + ollamaFormatUsd(quota.limit || 0);
+    return ollamaFormatUsd(used) + " / " + ollamaFormatUsd(quota.limit);
   }
   function renderOllamaQuotaCards(quotas, containerId) {
     const container = document.getElementById(containerId);
@@ -3902,43 +4171,43 @@
     }
     container.innerHTML = quotas.map((q, i) => {
       const icon = '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>';
-      const displayName = q.displayName || ollamaDisplayNames[q.name] || q.name;
-      const limitUnknown = q.limitUnknown || !q.limit;
-      const displayPct = limitUnknown ? 0 : q.cardPercent != null ? q.cardPercent : q.utilization || 0;
+      const displayName = escapeHTML(q.displayName || ollamaDisplayNames[q.name] || q.name);
+      const utilizationUnknown = ollamaUtilizationUnknown(q);
+      const displayPct = utilizationUnknown ? 0 : q.cardPercent != null ? q.cardPercent : q.utilization || 0;
       const usagePct = displayPct.toFixed(1);
-      const status = limitUnknown ? "healthy" : q.status || "healthy";
-      const statusCfg = statusConfig[status] || statusConfig.healthy;
-      const percentText = limitUnknown ? "--" : `${usagePct}%`;
-      const progressId = `progress-ollama-${q.name}`;
-      const percentId = `percent-ollama-${q.name}`;
-      const fractionId = `fraction-ollama-${q.name}`;
-      const statusId = `status-ollama-${q.name}`;
-      const resetId = `reset-ollama-${q.name}`;
-      const countdownId = `countdown-ollama-${q.name}`;
+      const status = utilizationUnknown ? "unknown" : q.status || "healthy";
+      const statusCfg = utilizationUnknown ? ollamaUnknownStatus : statusConfig[status] || statusConfig.healthy;
+      const percentText = utilizationUnknown ? "--" : `${usagePct}%`;
+      const progressId = `progress-ollama-${escapeHTML(q.name)}`;
+      const percentId = `percent-ollama-${escapeHTML(q.name)}`;
+      const fractionId = `fraction-ollama-${escapeHTML(q.name)}`;
+      const statusId = `status-ollama-${escapeHTML(q.name)}`;
+      const resetId = `reset-ollama-${escapeHTML(q.name)}`;
+      const countdownId = `countdown-ollama-${escapeHTML(q.name)}`;
       const cardLabel = ollamaCardLabel(q);
-      return `<article class="quota-card ollama-card" data-quota="${q.name}" data-provider="ollama" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
+      return `<article class="quota-card ollama-card" data-quota="${escapeHTML(q.name)}" data-provider="ollama" role="button" tabindex="0" aria-label="View ${displayName} details" style="animation-delay: ${i * 60}ms">
       <header class="card-header">
         <h2 class="quota-title">
           <svg class="quota-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
           ${displayName}
         </h2>
-        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? formatDuration(q.timeUntilResetSeconds) : "--:--"}</span>
+        <span class="countdown" id="${countdownId}">${q.timeUntilResetSeconds > 0 ? escapeHTML(formatDuration(q.timeUntilResetSeconds)) : "--:--"}</span>
       </header>
       <div class="progress-stats">
         <span class="usage-percent" id="${percentId}">${percentText}</span>
-        <span class="usage-fraction" id="${fractionId}">${cardLabel}</span>
+        <span class="usage-fraction" id="${fractionId}">${escapeHTML(cardLabel)}</span>
       </div>
       <div class="progress-wrapper">
-        <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(displayPct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="${progressId}" style="width: ${usagePct}%" data-status="${status}"></div>
+        <div class="progress-bar" role="progressbar"${utilizationUnknown ? "" : ` aria-valuenow="${Math.round(displayPct)}"`} aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-fill" id="${progressId}" style="width: ${usagePct}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="${statusId}" data-status="${status}">
+        <span class="status-badge" id="${statusId}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="${resetId}"${q.resetsAt ? ` data-reset-at="${q.resetsAt}"` : ""}>${q.resetsAt ? formatResetTime(q.resetsAt) : ""}</span>
+        <span class="reset-time" id="${resetId}"${q.resetsAt ? ` data-reset-at="${escapeHTML(q.resetsAt)}"` : ""}>${q.resetsAt ? escapeHTML(formatResetTime(q.resetsAt)) : ""}</span>
       </footer>
     </article>`;
     }).join("");
@@ -3956,20 +4225,21 @@
   function updateOllamaCard(quota) {
     const key = `ollama-${quota.name}`;
     const prev = State.currentQuotas[key];
-    const limitUnknown = quota.limitUnknown || !quota.limit;
+    const utilizationUnknown = ollamaUtilizationUnknown(quota);
+    const displayPct = utilizationUnknown ? 0 : quota.cardPercent != null ? quota.cardPercent : quota.utilization || 0;
     State.currentQuotas[key] = {
-      percent: limitUnknown ? 0 : quota.utilization || 0,
+      percent: utilizationUnknown ? 0 : quota.utilization || 0,
+      displayPercent: displayPct,
       used: quota.used || 0,
       limit: quota.limit || 0,
-      status: limitUnknown ? "healthy" : quota.status || "healthy",
+      status: utilizationUnknown ? "unknown" : quota.status || "healthy",
       renewsAt: quota.resetsAt,
       timeUntilResetSeconds: quota.timeUntilResetSeconds || 0,
       name: quota.name,
       displayName: quota.displayName
     };
-    const displayPct = limitUnknown ? 0 : quota.cardPercent != null ? quota.cardPercent : quota.utilization || 0;
     const usagePct = displayPct.toFixed(1);
-    const status = limitUnknown ? "healthy" : quota.status || "healthy";
+    const status = utilizationUnknown ? "unknown" : quota.status || "healthy";
     const progressEl = document.getElementById(`progress-ollama-${quota.name}`);
     const percentEl = document.getElementById(`percent-ollama-${quota.name}`);
     const fractionEl = document.getElementById(`fraction-ollama-${quota.name}`);
@@ -3980,13 +4250,16 @@
       progressEl.style.width = `${usagePct}%`;
       progressEl.setAttribute("data-status", status);
       const bar = progressEl.parentElement;
-      if (bar) bar.setAttribute("aria-valuenow", Math.round(displayPct));
+      if (bar) {
+        if (utilizationUnknown) bar.removeAttribute("aria-valuenow");
+        else bar.setAttribute("aria-valuenow", Math.round(displayPct));
+      }
     }
     if (percentEl) {
-      if (limitUnknown) {
+      if (utilizationUnknown) {
         percentEl.textContent = "--";
       } else {
-        const oldVal = prev ? prev.percent : 0;
+        const oldVal = prev ? prev.displayPercent ?? prev.percent : 0;
         if (Math.abs(oldVal - displayPct) > 0.2) {
           animateValue(percentEl, oldVal, displayPct, 400, (v) => `${v.toFixed(1)}%`);
         } else {
@@ -3998,7 +4271,7 @@
       fractionEl.textContent = ollamaCardLabel(quota);
     }
     if (statusEl) {
-      const config = statusConfig[status] || statusConfig.healthy;
+      const config = utilizationUnknown ? ollamaUnknownStatus : statusConfig[status] || statusConfig.healthy;
       statusEl.setAttribute("data-status", status);
       statusEl.innerHTML = `<svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${config.icon}"/></svg>${config.label}`;
     }
@@ -4021,7 +4294,7 @@
       }
     }
   }
-  function renderOllamaModelBreakdown(models, containerId) {
+  function renderOllamaModelBreakdown(models, containerId, modelsRange) {
     const container = document.getElementById(containerId);
     if (!container) return;
     if (!Array.isArray(models) || models.length === 0) {
@@ -4032,14 +4305,15 @@
     const rows = sorted.map((m) => {
       const name = escapeHTML(m.name || "Unknown");
       const reqs = (m.requestCount || 0).toLocaleString();
-      const cost = (m.cost || 0) > 0 ? `<span class="ollama-model-cost">$${m.cost.toFixed(2)}</span>` : "";
+      const cost = (m.cost || 0) > 0 ? `<span class="ollama-model-cost">${ollamaFormatUsd(m.cost)}</span>` : "";
       return `<li class="ollama-model-row">
       <span class="ollama-model-name">${name}</span>
       <span class="ollama-model-reqs">${reqs} req</span>
       ${cost}
     </li>`;
     }).join("");
-    container.innerHTML = `<h3 class="ollama-model-title">Model Usage This Month</h3><ul class="ollama-model-list">${rows}</ul>`;
+    const title = modelsRange === "7d" ? "Model Usage - Last 7 Days" : "Model Usage";
+    container.innerHTML = `<h3 class="ollama-model-title">${title}</h3><ul class="ollama-model-list">${rows}</ul>`;
   }
   var museQuotaOrder = ["window_5h", "weekly"];
   var museDisplayNames = {
@@ -4075,7 +4349,7 @@
       const pctStr = pct.toFixed(1);
       const status = q.status || getQuotaStatus(q.utilization || 0);
       const name = q.name || "window_5h";
-      const label = q.displayName || museDisplayNames[name] || name;
+      const label = escapeHTML(q.displayName || museDisplayNames[name] || name);
       const resetsAt = q.resets_at || q.resetsAt || "";
       const cdSecs = resetsAt ? Math.max(0, Math.floor((new Date(resetsAt).getTime() - Date.now()) / 1e3)) : 0;
       const cdText = cdSecs > 0 ? formatDuration(cdSecs) : "--:--";
@@ -4094,23 +4368,23 @@
             ${label}
           </h2>
         </div>
-        <span class="countdown" id="countdown-muse-${name}"${resetsAt ? ` data-reset-at="${resetsAt}"` : ' style="display:none"'}>${cdText}</span>
+        <span class="countdown" id="countdown-muse-${escapeHTML(name)}"${resetsAt ? ` data-reset-at="${escapeHTML(resetsAt)}"` : ' style="display:none"'}>${cdText}</span>
       </header>
       <div class="progress-stats">
-        <span class="usage-percent" id="percent-muse-${name}">${pctStr}%</span>
-        <span class="usage-fraction" id="fraction-muse-${name}">${museCardLabel(q)}</span>
+        <span class="usage-percent" id="percent-muse-${escapeHTML(name)}">${pctStr}%</span>
+        <span class="usage-fraction" id="fraction-muse-${escapeHTML(name)}">${escapeHTML(museCardLabel(q))}</span>
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="progress-muse-${name}" style="width:${pctStr}%" data-status="${status}"></div>
+          <div class="progress-fill" id="progress-muse-${escapeHTML(name)}" style="width:${pctStr}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="status-muse-${name}" data-status="${status}">
+        <span class="status-badge" id="status-muse-${escapeHTML(name)}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="reset-muse-${name}"${resetsAt ? ` data-reset-at="${resetsAt}"` : ""}>${resetsAt ? formatResetTime(resetsAt) : ""}</span>
+        <span class="reset-time" id="reset-muse-${escapeHTML(name)}"${resetsAt ? ` data-reset-at="${escapeHTML(resetsAt)}"` : ""}>${resetsAt ? escapeHTML(formatResetTime(resetsAt)) : ""}</span>
       </footer>
     `;
       container.appendChild(card);
@@ -4490,7 +4764,7 @@
       const pctStr = pct.toFixed(1);
       const status = q.status || getQuotaStatus(q.utilization || 0);
       const name = q.name || "five_hour";
-      const label = q.displayName || commandCodeDisplayNames[name] || name;
+      const label = escapeHTML(q.displayName || commandCodeDisplayNames[name] || name);
       const resetsAt = q.resets_at || q.resetsAt || "";
       const cdSecs = resetsAt ? Math.max(0, Math.floor((new Date(resetsAt).getTime() - Date.now()) / 1e3)) : 0;
       const cdText = cdSecs > 0 ? formatDuration(cdSecs) : "--:--";
@@ -4510,23 +4784,23 @@
           </h2>
           ${idx === 0 ? peakChipHTML("commandcode") : ""}
         </div>
-        <span class="countdown" id="countdown-commandcode-${name}"${resetsAt ? ` data-reset-at="${resetsAt}"` : ' style="display:none"'}>${cdText}</span>
+        <span class="countdown" id="countdown-commandcode-${escapeHTML(name)}"${resetsAt ? ` data-reset-at="${escapeHTML(resetsAt)}"` : ' style="display:none"'}>${cdText}</span>
       </header>
       <div class="progress-stats">
-        <span class="usage-percent" id="percent-commandcode-${name}">${pctStr}%</span>
-        <span class="usage-fraction" id="fraction-commandcode-${name}">${commandCodeCardLabel(q)}</span>
+        <span class="usage-percent" id="percent-commandcode-${escapeHTML(name)}">${pctStr}%</span>
+        <span class="usage-fraction" id="fraction-commandcode-${escapeHTML(name)}">${escapeHTML(commandCodeCardLabel(q))}</span>
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="progress-commandcode-${name}" style="width:${pctStr}%" data-status="${status}"></div>
+          <div class="progress-fill" id="progress-commandcode-${escapeHTML(name)}" style="width:${pctStr}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="status-commandcode-${name}" data-status="${status}">
+        <span class="status-badge" id="status-commandcode-${escapeHTML(name)}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="reset-commandcode-${name}"${resetsAt ? ` data-reset-at="${resetsAt}"` : ""}>${resetsAt ? formatResetTime(resetsAt) : ""}</span>
+        <span class="reset-time" id="reset-commandcode-${escapeHTML(name)}"${resetsAt ? ` data-reset-at="${escapeHTML(resetsAt)}"` : ""}>${resetsAt ? escapeHTML(formatResetTime(resetsAt)) : ""}</span>
       </footer>
     `;
       container.appendChild(card);
@@ -4650,23 +4924,23 @@
             ${escapeHTML(label)}
           </h2>
         </div>
-        <span class="countdown" id="countdown-alibaba-${name}"${resetsAt ? ` data-reset-at="${resetsAt}"` : ' style="display:none"'}>${cdText}</span>
+        <span class="countdown" id="countdown-alibaba-${escapeHTML(name)}"${resetsAt ? ` data-reset-at="${escapeHTML(resetsAt)}"` : ' style="display:none"'}>${cdText}</span>
       </header>
       <div class="progress-stats">
-        <span class="usage-percent" id="percent-alibaba-${name}">${pctStr}%</span>
-        <span class="usage-fraction" id="fraction-alibaba-${name}">${escapeHTML(alibabaCardLabel(q))}</span>
+        <span class="usage-percent" id="percent-alibaba-${escapeHTML(name)}">${pctStr}%</span>
+        <span class="usage-fraction" id="fraction-alibaba-${escapeHTML(name)}">${escapeHTML(alibabaCardLabel(q))}</span>
       </div>
       <div class="progress-wrapper">
         <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="progress-alibaba-${name}" style="width:${pctStr}%" data-status="${status}"></div>
+          <div class="progress-fill" id="progress-alibaba-${escapeHTML(name)}" style="width:${pctStr}%" data-status="${escapeHTML(status)}"></div>
         </div>
       </div>
       <footer class="card-footer">
-        <span class="status-badge" id="status-alibaba-${name}" data-status="${status}">
+        <span class="status-badge" id="status-alibaba-${escapeHTML(name)}" data-status="${escapeHTML(status)}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
-        <span class="reset-time" id="reset-alibaba-${name}"${resetsAt ? ` data-reset-at="${resetsAt}"` : ""}>${resetsAt ? formatResetTime(resetsAt) : ""}</span>
+        <span class="reset-time" id="reset-alibaba-${escapeHTML(name)}"${resetsAt ? ` data-reset-at="${escapeHTML(resetsAt)}"` : ""}>${resetsAt ? escapeHTML(formatResetTime(resetsAt)) : ""}</span>
       </footer>
     `;
       container.appendChild(card);
@@ -4723,7 +4997,7 @@
   }
   async function fetchCurrent() {
     const requestProvider = getCurrentProvider();
-    const requestAccount = requestProvider === "codex" ? State.codexAccount : null;
+    const requestAccount = requestAccountFor(requestProvider);
     const requestSeq = (State.currentRequestSeq || 0) + 1;
     State.currentRequestSeq = requestSeq;
     syncAccountsOverviewLayout();
@@ -4772,7 +5046,7 @@
       requestAnimationFrame(() => {
         if (State.currentRequestSeq !== requestSeq) return;
         if (getCurrentProvider() !== requestProvider) return;
-        if (requestProvider === "codex" && State.codexAccount !== requestAccount) return;
+        if (requestAccountChanged(requestProvider, requestAccount)) return;
         const provider = requestProvider;
         if (provider === "both") {
           if (apiIntegrationsCurrentData || apiIntegrationsHealthData) {
@@ -4793,7 +5067,9 @@
         } else if (provider === "anthropic") {
           if (data.quotas) {
             const container = document.getElementById("quota-grid-anthropic");
-            if (container && container.children.length === 0) {
+            const rendered = container ? [...container.querySelectorAll(".quota-card[data-quota]")].map((c) => c.dataset.quota).sort().join(",") : "";
+            const incoming = data.quotas.map((q) => q.name).sort().join(",");
+            if (container && (container.children.length === 0 || rendered !== incoming)) {
               renderAnthropicQuotaCards(data.quotas, "quota-grid-anthropic");
             }
             data.quotas.forEach((q) => updateAnthropicCard(q));
@@ -4886,7 +5162,7 @@
               data.quotas.forEach((q) => updateOllamaCard(q));
             }
           }
-          renderOllamaModelBreakdown(data.models || [], "ollama-model-breakdown");
+          renderOllamaModelBreakdown(data.models || [], "ollama-model-breakdown", data.modelsRange);
         } else if (provider === "muse") {
           if (data.quotas) {
             const container = document.getElementById("quota-grid-muse");
@@ -5064,12 +5340,12 @@
             <span class="aoq-pct">${pct}%</span>
           </div>
           <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(r.percent)}" aria-valuemin="0" aria-valuemax="100">
-            <div class="progress-fill" style="width: ${pct}%" data-status="${r.status}"></div>
+            <div class="progress-fill" style="width: ${pct}%" data-status="${escapeHTML(r.status)}"></div>
           </div>
-          ${reset ? `<div class="aoq-reset" data-reset-at="${r.resetAt}">${reset}</div>` : ""}
+          ${reset ? `<div class="aoq-reset" data-reset-at="${escapeHTML(r.resetAt)}">${escapeHTML(reset)}</div>` : ""}
         </div>`;
     }).join("");
-    return `<article class="account-overview-card" data-account-id="${accountId}" data-provider="${provider}" role="button" tabindex="0" aria-label="Open ${escapeHTML(accountName)} details">
+    return `<article class="account-overview-card" data-account-id="${escapeHTML(accountId)}" data-provider="${escapeHTML(provider)}" role="button" tabindex="0" aria-label="Open ${escapeHTML(accountName)} details">
     <header class="account-overview-header">
       <span class="account-overview-name">${escapeHTML(accountName)}</span>
       ${badge ? `<span class="account-overview-badge">${escapeHTML(badge)}</span>` : ""}
@@ -5248,7 +5524,7 @@
         maintainAspectRatio: false,
         interaction: { mode: "index", intersect: false },
         plugins: {
-          legend: { labels: { color: colors.text, usePointStyle: true, boxWidth: 8 } },
+          legend: { labels: legendLabelOptions(colors) },
           tooltip: {
             mode: "index",
             intersect: false,
@@ -5289,7 +5565,7 @@
       const el = document.getElementById(`anth-session-col-${i}`);
       if (el && quotas[i]) {
         const shortName = anthropicDisplayNames[quotas[i]] || quotas[i];
-        const label = shortName.replace(/ Limit$/, "");
+        const label = escapeHTML(shortName.replace(/ Limit$/, ""));
         el.innerHTML = `${label} % <span class="sort-arrow"></span>`;
       }
     }
@@ -5326,6 +5602,13 @@
     // trending-up
     "Getting Started": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
     // info
+    // Anthropic usage insights
+    "5-hour window": '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    // clock
+    "Weekly limit": '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    // calendar
+    "5-hour windows this week": '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+    // bar-chart
     // Z.ai-specific insight icons
     "Token Budget": '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
     // clock/gauge
@@ -5376,7 +5659,7 @@
     }
     if (isAccountsOverviewMode(provider)) return;
     const requestProvider = provider;
-    const requestAccount = requestProvider === "codex" ? State.codexAccount : null;
+    const requestAccount = requestAccountFor(requestProvider);
     const requestRange = State.insightsRange;
     const requestSeq = (State.insightsRequestSeq || 0) + 1;
     State.insightsRequestSeq = requestSeq;
@@ -5385,7 +5668,7 @@
     const cardsEl = document.getElementById("insights-cards");
     if (provider !== "both" && !cardsEl) return;
     if (provider !== "both") {
-      renderInsightsRangePills();
+      renderInsightsRangePills(provider);
     }
     try {
       const res = await authFetch(`${API_BASE}/api/insights?${providerParam()}&range=${requestRange}`);
@@ -5393,7 +5676,7 @@
       const data = await res.json();
       if (State.insightsRequestSeq !== requestSeq) return;
       if (getCurrentProvider() !== requestProvider) return;
-      if (requestProvider === "codex" && State.codexAccount !== requestAccount) return;
+      if (requestAccountChanged(requestProvider, requestAccount)) return;
       if (State.insightsRange !== requestRange) return;
       if (requestProvider === "both") {
         State.allProvidersInsights = data;
@@ -5565,10 +5848,17 @@
     </div>
   `).join("");
   }
-  function renderInsightsRangePills() {
+  var INSIGHTS_RANGE_PROVIDERS = /* @__PURE__ */ new Set(["synthetic", "copilot", "antigravity", "minimax"]);
+  function renderInsightsRangePills(provider) {
     const header = document.querySelector(".insights-panel .section-header");
-    if (!header || header.querySelector(".insights-range-selector")) return;
+    if (!header) return;
+    const existing = header.querySelector(".insights-range-selector");
+    if (existing) {
+      existing.hidden = !INSIGHTS_RANGE_PROVIDERS.has(provider);
+      return;
+    }
     const selector = document.createElement("div");
+    selector.hidden = !INSIGHTS_RANGE_PROVIDERS.has(provider);
     selector.className = "range-selector insights-range-selector";
     selector.setAttribute("role", "group");
     selector.setAttribute("aria-label", "Insights time range");
@@ -5595,47 +5885,92 @@
     const isLong = text.length > 12;
     return `<div class="insight-stat-value${isLong ? " is-long" : ""}" title="${escapeHTML(text)}">${escapeHTML(text)}</div>`;
   }
+  var insightDetailSeq = 0;
+  function nextInsightDetailId() {
+    insightDetailSeq += 1;
+    return `insight-detail-${insightDetailSeq}`;
+  }
+  function insightToggleAttrs(detailId) {
+    return ` role="button" tabindex="0" aria-expanded="false" aria-controls="${detailId}"`;
+  }
+  function setInsightCardExpanded(card, expanded) {
+    card.classList.toggle("expanded", expanded);
+    card.querySelector(".insight-card-header[aria-expanded]")?.setAttribute("aria-expanded", String(expanded));
+    card.querySelector(".insight-card-detail")?.setAttribute("aria-hidden", String(!expanded));
+  }
   function buildEnrichedStatHTML(s) {
     const icon = insightIcons[s.severity] || insightIcons.info;
-    const hideBtn = s.key ? `<button class="insight-eye-btn" data-key="${s.key}" aria-label="Hide this insight" title="Hide this insight">
+    const hideBtn = s.key ? `<button class="insight-eye-btn" data-key="${escapeHTML(s.key)}" aria-label="Hide this insight" title="Hide this insight">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
     </button>` : "";
     const chevron = s.desc ? `<svg class="insight-card-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>` : "";
     const displayMetric = s.metric || s.value || "--";
-    return `<div class="insight-card severity-${s.severity || "info"}" data-key="${s.key || ""}" role="button" tabindex="0">
-    <div class="insight-card-header">
+    const detailId = s.desc ? nextInsightDetailId() : "";
+    return `<article class="insight-card severity-${escapeHTML(s.severity || "info")}" data-key="${escapeHTML(s.key || "")}">
+    <div class="insight-card-header"${detailId ? insightToggleAttrs(detailId) : ""}>
       <svg class="insight-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
       <span class="insight-card-title">${escapeHTML(s.label)}</span>
       <span class="insight-card-values">
         <span class="insight-card-metric">${escapeHTML(displayMetric)}</span>
         ${s.sublabel ? `<span class="insight-card-sublabel">${escapeHTML(s.sublabel)}</span>` : ""}
       </span>
-      ${hideBtn}
       ${chevron}
     </div>
-    ${s.desc ? `<div class="insight-card-detail"><div class="insight-card-desc">${escapeHTML(s.desc)}</div></div>` : ""}
-  </div>`;
+    ${hideBtn}
+    ${s.desc ? `<div class="insight-card-detail" id="${detailId}" aria-hidden="true"><div class="insight-card-desc">${escapeHTML(s.desc)}</div></div>` : ""}
+  </article>`;
   }
   function buildInsightCardsHTML(insights) {
     if (insights.length === 0) return '<p class="insight-text">Keep tracking to see deep analytics.</p>';
     return insights.map((i, idx) => {
       const icon = insightTitleIcons[i.title] || i.quotaType && quotaIcons[i.quotaType] || insightIcons[i.severity] || insightIcons.info;
-      const hideBtn = i.key ? `<button class="insight-eye-btn" data-key="${i.key}" aria-label="Hide this insight" title="Hide this insight">
+      const hideBtn = i.key ? `<button class="insight-eye-btn" data-key="${escapeHTML(i.key)}" aria-label="Hide this insight" title="Hide this insight">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>` : "";
-      return `<div class="insight-card severity-${i.severity}" data-insight-idx="${idx}" data-key="${i.key || ""}" role="button" tabindex="0">
-      <div class="insight-card-header">
+      const detailId = nextInsightDetailId();
+      return `<article class="insight-card severity-${escapeHTML(i.severity || "info")}" data-insight-idx="${idx}" data-key="${escapeHTML(i.key || "")}">
+      <div class="insight-card-header"${insightToggleAttrs(detailId)}>
         <svg class="insight-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
-        <span class="insight-card-title">${i.title}</span>
-        ${i.metric || i.sublabel ? `<span class="insight-card-values">${i.metric ? `<span class="insight-card-metric">${i.metric}</span>` : ""}${i.sublabel ? `<span class="insight-card-sublabel">${i.sublabel}</span>` : ""}</span>` : ""}
-        ${hideBtn}
+        <span class="insight-card-title">${escapeHTML(i.title)}</span>
+        ${i.metric || i.sublabel ? `<span class="insight-card-values">${i.metric ? `<span class="insight-card-metric">${escapeHTML(i.metric)}</span>` : ""}${i.sublabel ? `<span class="insight-card-sublabel">${escapeHTML(i.sublabel)}</span>` : ""}</span>` : ""}
         <svg class="insight-card-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
       </div>
-      <div class="insight-card-detail">
-        <div class="insight-card-desc">${i.description}</div>
+      ${hideBtn}
+      <div class="insight-card-detail" id="${detailId}" aria-hidden="true">
+        <div class="insight-card-desc">${escapeHTML(i.description)}</div>
       </div>
-    </div>`;
+    </article>`;
     }).join("");
+  }
+  var INSIGHT_LIST_VISIBLE = 6;
+  var expandedInsightLists = /* @__PURE__ */ new Set();
+  function applyInsightDisclosure(list, listKey) {
+    list.querySelector(":scope > .insights-more-btn")?.remove();
+    const cards = [...list.querySelectorAll(":scope > .insight-card")];
+    const extra = cards.length - INSIGHT_LIST_VISIBLE;
+    if (extra <= 0) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "insights-more-btn";
+    const apply = (open) => {
+      cards.slice(INSIGHT_LIST_VISIBLE).forEach((card) => {
+        if (open) card.removeAttribute("data-overflow");
+        else card.setAttribute("data-overflow", "hidden");
+      });
+      btn.setAttribute("aria-expanded", String(open));
+      btn.textContent = open ? "Show fewer" : `Show ${extra} more`;
+    };
+    btn.addEventListener("click", () => {
+      const open = btn.getAttribute("aria-expanded") !== "true";
+      if (open) expandedInsightLists.add(listKey);
+      else expandedInsightLists.delete(listKey);
+      apply(open);
+    });
+    apply(expandedInsightLists.has(listKey));
+    list.appendChild(btn);
+  }
+  function insightListKey(provider) {
+    return provider === "codex" ? `codex:${State.codexAccount || ""}` : provider;
   }
   function renderInsightCards(container, insights) {
     if (insights.length > 0) {
@@ -5643,6 +5978,7 @@
       container.querySelectorAll(".insight-card").forEach((card) => {
         attachInsightCardEvents(card, container);
       });
+      applyInsightDisclosure(container, insightListKey(getCurrentProvider()));
       container.querySelectorAll(".insight-eye-btn").forEach((btn) => {
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -5658,11 +5994,11 @@
       if (e.target.closest(".insight-eye-btn")) return;
       const wasExpanded = card.classList.contains("expanded");
       const parent = card.closest(".insights-cards") || container;
-      parent.querySelectorAll(".insight-card.expanded").forEach((c) => c.classList.remove("expanded"));
-      if (!wasExpanded) card.classList.add("expanded");
+      parent.querySelectorAll(".insight-card.expanded").forEach((c) => setInsightCardExpanded(c, false));
+      if (!wasExpanded) setInsightCardExpanded(card, true);
     };
     card.addEventListener("click", toggle);
-    card.addEventListener("keydown", (e) => {
+    card.querySelector('.insight-card-header[role="button"]')?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         toggle(e);
@@ -5716,6 +6052,15 @@
       ctx.restore();
     }
   };
+  function legendLabelOptions(colors) {
+    return { color: colors.text, usePointStyle: true, boxWidth: 8, boxHeight: 6, padding: 16 };
+  }
+  var NICE_AXIS_STEPS = [1, 1.2, 1.4, 1.6, 1.8, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10];
+  function niceAxisMax(value) {
+    const magnitude = 10 ** Math.floor(Math.log10(value));
+    const step = NICE_AXIS_STEPS.find((s) => s * magnitude >= value - 1e-9) || 10;
+    return Number((step * magnitude).toPrecision(12));
+  }
   function computeYMax(datasets, chart, options = {}) {
     const visibleDatasets = datasets.filter((ds, i) => {
       if (ds.hidden) return false;
@@ -5734,7 +6079,7 @@
     if (maxVal <= 0) return 10;
     if (maxVal < 5) return 10;
     const paddedMax = maxVal * 1.3;
-    const yMax = Math.min(Math.max(Math.ceil(paddedMax / 5) * 5, 10), cap);
+    const yMax = Math.min(Math.max(niceAxisMax(paddedMax), 10), cap);
     return yMax;
   }
   function initChart() {
@@ -5801,7 +6146,7 @@
         interaction: { mode: "index", intersect: false },
         plugins: {
           legend: {
-            labels: { color: colors.text, usePointStyle: true, boxWidth: 8 },
+            labels: legendLabelOptions(colors),
             onClick: function(e, legendItem, legend) {
               const index = legendItem.datasetIndex;
               const ci = legend.chart;
@@ -5921,22 +6266,31 @@
   function warnHistoryFailure(provider, range, reason, status) {
     console.warn("[onWatch] history fetch failed", { provider, range, status, reason });
   }
+  function requestAccountFor(provider) {
+    if (provider === "codex") return State.codexAccount;
+    if (provider === "anthropic") return State.anthropicAccount;
+    return null;
+  }
+  function requestAccountChanged(provider, account) {
+    if (provider !== "codex" && provider !== "anthropic") return false;
+    return requestAccountFor(provider) !== account;
+  }
   function chartAccountKey(provider) {
     if (provider === "codex") return State.codexAccount == null ? null : State.codexAccount;
+    if (provider === "anthropic") return State.anthropicAccount == null ? null : State.anthropicAccount;
     if (provider === "minimax") return State.minimaxAccount == null ? null : State.minimaxAccount;
     if (provider === "alibaba") return State.alibabaAccount == null ? null : State.alibabaAccount;
     return null;
   }
   function chartAccountLabel(provider) {
-    const id = chartAccountKey(provider);
-    if (id == null || id === "all") return id === "all" ? "All accounts" : "";
-    const list = provider === "codex" ? State.codexProfiles || [] : provider === "minimax" ? State.minimaxAccounts || [] : provider === "alibaba" ? State.alibabaAccounts || [] : [];
-    const match = list.find((item) => String(item.id) === String(id));
-    if (match) return match.name || match.accountName || `Account ${id}`;
-    return `Account ${id}`;
+    return chartAccountLabelFor(provider, chartAccountKey(provider));
   }
   function chartAccountLabelFor(provider, account) {
     if (account == null || account === "all") return account === "all" ? "All accounts" : "";
+    if (provider === "anthropic") {
+      const login = (State.anthropicAccounts || []).find((a) => String(a.accountId) === String(account));
+      return login && login.label || `Account ${account}`;
+    }
     const list = provider === "codex" ? State.codexProfiles || [] : provider === "minimax" ? State.minimaxAccounts || [] : provider === "alibaba" ? State.alibabaAccounts || [] : [];
     const match = list.find((item) => String(item.id) === String(account));
     if (match) return match.name || match.accountName || `Account ${account}`;
@@ -5986,7 +6340,7 @@
   function historyRequestIsCurrent(provider, account, range, seq) {
     if (State.historyRequestSeq !== seq) return false;
     if (getCurrentProvider() !== provider) return false;
-    if (provider === "codex" && State.codexAccount !== account) return false;
+    if (requestAccountChanged(provider, account)) return false;
     if (State.currentRange !== range) return false;
     return true;
   }
@@ -6066,7 +6420,7 @@
     }
     State.currentRange = range;
     const requestProvider = getCurrentProvider();
-    const requestAccount = requestProvider === "codex" ? State.codexAccount : null;
+    const requestAccount = requestAccountFor(requestProvider);
     const requestRange = range;
     const requestSeq = (State.historyRequestSeq || 0) + 1;
     State.historyRequestSeq = requestSeq;
@@ -6605,26 +6959,7 @@
         return;
       }
       if (provider === "ollama") {
-        const flattenedRows = historyRows.map((row) => {
-          const flat = { capturedAt: row.capturedAt };
-          if (Array.isArray(row.quotas)) {
-            row.quotas.forEach((q) => {
-              flat[q.name] = q.utilization;
-            });
-          }
-          return flat;
-        });
-        const style = getComputedStyle(document.documentElement);
-        const datasets = [];
-        const configs = [
-          { label: "Monthly Included Usage", key: "monthly", hiddenKey: "monthly", color: style.getPropertyValue("--chart-subscription").trim() || "#0D9488", bg: "rgba(13, 148, 136, 0.06)" }
-        ];
-        configs.forEach((cfg) => {
-          const rawData = flattenedRows.map((d) => ({ x: new Date(d.capturedAt), y: d[cfg.key] || 0 }));
-          const { data: data2, gapSegments, pointRadii } = processDataWithGaps(rawData, range);
-          datasets.push({ label: cfg.label, data: data2, borderColor: cfg.color, backgroundColor: cfg.bg, fill: true, tension: 0.4, borderWidth: 2, pointRadius: pointRadii, pointHoverRadius: 4, hidden: State.hiddenQuotas.has(cfg.hiddenKey), spanGaps: true, segment: getSegmentStyle(gapSegments, cfg.color) });
-        });
-        State.chart.data.datasets = datasets;
+        State.chart.data.datasets = buildProviderCardDatasets(provider, historyRows, range);
         updateTimeScale(State.chart, range);
         State.chartYMax = computeYMax(State.chart.data.datasets, State.chart);
         State.chart.options.scales.y.max = State.chartYMax;
@@ -6734,13 +7069,16 @@
     grok: "Grok",
     kimi: "Kimi Code",
     mistral: "Mistral",
-    opencode: "OpenCode",
+    opencode: "OpenCode Go",
     ollama: "Ollama",
     muse: "Muse",
     commandcode: "Command Code",
     zenmux: "Zenmux",
     alibaba: "Alibaba Token Plan",
-    "api-integrations": "API Integrations"
+    "api-integrations": "API Integrations",
+    openrouter: "OpenRouter",
+    moonshot: "Moonshot",
+    deepseek: "DeepSeek"
   };
   function escapeHTML(value) {
     return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -7059,7 +7397,10 @@
         showBilling: payload.showBilling !== false,
         insights: insights[provider] || { stats: [], insights: [] },
         historyRows: Array.isArray(history[provider]) ? history[provider] : [],
-        historyErrorKey: provider
+        historyErrorKey: provider,
+        // Balance and credit payloads always carry a zeroed shape; a stored
+        // snapshot adds the balance status (DeepSeek, Moonshot) or hasData.
+        hasSnapshot: payload.hasData === true || Boolean(payload.balance && payload.balance.status)
       });
     };
     order.forEach(addProviderEntry);
@@ -7071,13 +7412,14 @@
       return '<p class="insight-text">No KPI data available yet.</p>';
     }
     return quotas.map((quota, index) => {
-      const percent = Number(quota.cardPercent ?? 0);
-      const status = quota.status || "healthy";
-      const statusCfg = statusConfig[status] || statusConfig.healthy;
+      const utilizationUnknown = provider === "ollama" && ollamaUtilizationUnknown(quota);
+      const percent = utilizationUnknown ? 0 : Number(quota.cardPercent ?? 0);
+      const status = utilizationUnknown ? "unknown" : quota.status || "healthy";
+      const statusCfg = utilizationUnknown ? ollamaUnknownStatus : statusConfig[status] || statusConfig.healthy;
       const displayName = quota.displayName || quota.name || "Quota";
       const label = quota.cardLabel || "Utilization";
       const subtitle = quota.subtitle || minimaxSharedSubtitle(quota.sharedModels);
-      const usageFraction = provider === "mistral" ? quota.percentOnly ? "Allowance amount unavailable" : mistralMoney(quota.used, quota.currency) + " / " + mistralMoney(quota.limit, quota.currency) : Number.isFinite(Number(quota.used)) && Number.isFinite(Number(quota.total)) && Number(quota.total) > 0 ? `${formatNumber(quota.used)} / ${formatNumber(quota.total)}` : label;
+      const usageFraction = provider === "ollama" ? ollamaCardLabel(quota) : provider === "mistral" ? quota.percentOnly ? "Allowance amount unavailable" : mistralMoney(quota.used, quota.currency) + " / " + mistralMoney(quota.limit, quota.currency) : Number.isFinite(Number(quota.used)) && Number.isFinite(Number(quota.total)) && Number(quota.total) > 0 ? `${formatNumber(quota.used)} / ${formatNumber(quota.total)}` : label;
       const icon = anthropicQuotaIcons[quota.name] || quotaIcons[quota.name] || '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>';
       const resetText = quota.resetsAt ? formatResetTime(quota.resetsAt) : "";
       const resetAttr = quota.resetsAt ? ` data-reset-at="${escapeHTML(quota.resetsAt)}"` : "";
@@ -7097,20 +7439,21 @@
         <span class="countdown">${escapeHTML(countdown)}</span>
       </header>
       <div class="progress-stats">
-        <span class="usage-percent">${percent.toFixed(1)}%</span>
+        <span class="usage-percent">${utilizationUnknown ? "--" : `${percent.toFixed(1)}%`}</span>
         <span class="usage-fraction">${escapeHTML(usageFraction)}</span>
       </div>
       <div class="progress-wrapper">
-        <div class="progress-bar" role="progressbar" aria-valuenow="${Math.round(percent)}" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-bar" role="progressbar"${utilizationUnknown ? "" : ` aria-valuenow="${Math.round(percent)}"`} aria-valuemin="0" aria-valuemax="100">
           <div class="progress-fill" style="width: ${Math.max(0, Math.min(percent, 100)).toFixed(1)}%" data-status="${status}"></div>
         </div>
       </div>
       <footer class="card-footer">
         <span class="status-badge" data-status="${status}">
           <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${statusCfg.icon}"/></svg>
-          ${statusCfg.label}
+          ${escapeHTML(statusCfg.label)}
         </span>
         <span class="reset-time"${resetAttr}>${escapeHTML(resetText)}</span>
+        ${quota.timeUntilResetSeconds > 0 ? `<span class="kpi-resets-in">resets in ${escapeHTML(countdown)}</span>` : ""}
       </footer>
     </article>`;
     }).join("");
@@ -7138,13 +7481,13 @@
   function renderAPIIntegrationsSummaryCard(entry, collapsed) {
     const summary = entry.summary || {};
     const statusMeta = getAPIIntegrationsStatusMeta(entry.health);
-    return `<section class="provider-card ${collapsed ? "collapsed" : ""} api-integrations-summary-card" data-card-key="${entry.cardKey}" data-provider="api-integrations" data-api-integrations-link="true">
+    return `<section class="provider-card ${collapsed ? "collapsed" : ""} api-integrations-summary-card" data-card-key="${escapeHTML(entry.cardKey)}" data-provider="api-integrations" data-api-integrations-link="true">
     <header class="provider-card-header">
       <div class="provider-card-title">
         <span>${escapeHTML(entry.title)}</span>
         <span class="provider-card-badge">${statusMeta.label}</span>
       </div>
-      <button class="provider-card-collapse-btn" type="button" data-card-key="${entry.cardKey}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHTML(entry.title)}">
+      <button class="provider-card-collapse-btn" type="button" data-card-key="${escapeHTML(entry.cardKey)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHTML(entry.title)}">
         <svg class="provider-card-collapse-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="m9 6 6 6-6 6"/>
         </svg>
@@ -7484,7 +7827,7 @@
     let idx = 0;
     sortQuotaKeysForProvider(keys, providerKey).forEach((key) => {
       const color = colorMap[key] || colorFallback[idx++ % colorFallback.length];
-      const rawData = rows.map((d) => ({ x: new Date(d.capturedAt), y: d[key] || 0 }));
+      const rawData = rows.map((d) => ({ x: new Date(d.capturedAt), y: providerKey === "ollama" ? d[key] ?? null : d[key] || 0 }));
       const processed = processDataWithGaps(rawData, range);
       datasets.push({
         label: labelMap[key] || (providerKey === "anthropic" ? anthropicQuotaLabel(key) : getQuotaDisplayName(key, providerKey)) || key,
@@ -7496,7 +7839,8 @@
         borderWidth: 2,
         pointRadius: processed.pointRadii,
         pointHoverRadius: 4,
-        spanGaps: true,
+        hidden: providerKey === "ollama" ? State.hiddenQuotas.has(key) : void 0,
+        spanGaps: providerKey !== "ollama",
         segment: getSegmentStyle(processed.gapSegments, color.border)
       });
     });
@@ -7542,7 +7886,7 @@
         if (!Array.isArray(row.quotas)) return row;
         const entry = { capturedAt: row.capturedAt };
         row.quotas.forEach((quota) => {
-          entry[quota.name] = quota.utilization || 0;
+          entry[quota.name] = provider === "ollama" && ollamaUtilizationUnknown(quota) ? null : quota.utilization || 0;
         });
         return entry;
       });
@@ -7622,6 +7966,12 @@
     const label = escapeHTML(reason);
     return `<span class="provider-chart-stale-dot chart-stale-dot stale" role="img" title="${label}" aria-label="${label}"></span>`;
   }
+  function allViewEntryIsWaiting(entry) {
+    if (entry.summaryOnly || Array.isArray(entry.accountsGroup) || entry.hasSnapshot) return false;
+    const has = (v) => Array.isArray(v) && v.length > 0;
+    const dataInsights = (entry.insights?.insights || []).filter((i) => i && i.metric);
+    return !has(entry.quotas) && !has(entry.historyRows) && !has(entry.insights?.stats) && dataInsights.length === 0;
+  }
   function renderAllProvidersView() {
     const container = document.getElementById("all-providers-container");
     if (!container) return;
@@ -7632,14 +7982,16 @@
       container.innerHTML = '<p class="insight-text">No provider data available yet.</p>';
       return;
     }
-    container.innerHTML = entries.map((entry) => {
+    const waiting = entries.filter(allViewEntryIsWaiting);
+    const shown = entries.filter((entry) => !allViewEntryIsWaiting(entry));
+    container.innerHTML = shown.map((entry) => {
       const collapsed = Boolean(collapsedState[entry.cardKey]);
       const badge = entry.badge ? `<span class="provider-card-badge">${escapeHTML(entry.badge)}</span>` : "";
       const hasKpiChip = Array.isArray(entry.quotas) && entry.quotas.length > 0;
       const peak = entry.peakMeta && !hasKpiChip && window.OnWatchPeak ? window.OnWatchPeak.peakChipMarkup(entry.peakMeta) : "";
       const hasChartData = Array.isArray(entry.historyRows) && entry.historyRows.length > 0;
       const chartSection = hasChartData ? `<div class="provider-chart">
-          <canvas id="provider-chart-${entry.cardKey}"></canvas>
+          <canvas id="provider-chart-${escapeHTML(entry.cardKey)}"></canvas>
         </div>` : `<div class="provider-chart provider-chart-empty">
           <p class="insight-text">Collecting data...</p>
         </div>`;
@@ -7649,10 +8001,10 @@
       const staleMark = providerHistoryStaleMark(entry);
       const cardHeader = `<header class="provider-card-header">
         <div class="provider-card-title">
-          <span>${escapeHTML(entry.title)}</span>
+          <a class="provider-card-link" href="${BASE_PATH}/?provider=${encodeURIComponent(entry.provider)}" data-provider="${escapeHTML(entry.provider)}" title="Open ${escapeHTML(entry.title)}">${escapeHTML(entry.title)}</a>
           ${badge}${peak}${staleMark}
         </div>
-        <button class="provider-card-collapse-btn" type="button" data-card-key="${entry.cardKey}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHTML(entry.title)}">
+        <button class="provider-card-collapse-btn" type="button" data-card-key="${escapeHTML(entry.cardKey)}" aria-expanded="${collapsed ? "false" : "true"}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHTML(entry.title)}">
           <svg class="provider-card-collapse-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="m9 6 6 6-6 6"/>
           </svg>
@@ -7660,14 +8012,14 @@
       </header>`;
       if (Array.isArray(entry.accountsGroup)) {
         const cards = entry.accountsGroup.map((account, idx) => accountOverviewCardHTML(entry.provider, account, idx)).join("");
-        return `<section class="provider-card ${collapsed ? "collapsed" : ""}" data-card-key="${entry.cardKey}" data-provider="${entry.provider}">
+        return `<section class="provider-card provider-card-wide ${collapsed ? "collapsed" : ""}" data-card-key="${escapeHTML(entry.cardKey)}" data-provider="${escapeHTML(entry.provider)}">
       ${cardHeader}
       <div class="provider-card-body">
         <div class="accounts-overview-grid">${cards}</div>
       </div>
     </section>`;
       }
-      return `<section class="provider-card ${collapsed ? "collapsed" : ""}" data-card-key="${entry.cardKey}" data-provider="${entry.provider}">
+      return `<section class="provider-card ${collapsed ? "collapsed" : ""}" data-card-key="${escapeHTML(entry.cardKey)}" data-provider="${escapeHTML(entry.provider)}">
       ${cardHeader}
       <div class="provider-card-body">
         ${entry.provider === "codex" ? codexUsageSourceNoteHTML(entry.usageSourceNote) : ""}
@@ -7680,7 +8032,13 @@
         ${chartSection}
       </div>
     </section>`;
-    }).join("");
+    }).join("") + (waiting.length ? `<section class="provider-waiting provider-card-wide" aria-label="Providers waiting for data">
+      <span class="provider-waiting-label">Waiting for first data</span>
+      ${waiting.map((entry) => `<a class="provider-waiting-link provider-card-link" href="${BASE_PATH}/?provider=${encodeURIComponent(entry.provider)}" data-provider="${escapeHTML(entry.provider)}">${escapeHTML(entry.title)}</a>`).join("")}
+    </section>` : "");
+    container.querySelectorAll(".provider-card-link").forEach((link) => {
+      link.addEventListener("click", () => saveDefaultProvider(link.dataset.provider));
+    });
     container.querySelectorAll(".accounts-overview-grid .account-overview-card").forEach((card) => {
       const provider = card.dataset.provider;
       const accountId = parseInt(card.dataset.accountId, 10);
@@ -7707,7 +8065,7 @@
         card.classList.toggle("collapsed");
         const collapsed = card.classList.contains("collapsed");
         btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-        const title = card.querySelector(".provider-card-title span")?.textContent || "provider card";
+        const title = card.querySelector(".provider-card-link")?.textContent || "provider card";
         btn.setAttribute("aria-label", `${collapsed ? "Expand" : "Collapse"} ${title}`);
         collapsedState[cardKey] = collapsed;
         saveProviderCardCollapseState(collapsedState);
@@ -7755,7 +8113,7 @@
       maintainAspectRatio: false,
       interaction: { mode: "index", intersect: false },
       plugins: {
-        legend: { labels: { color: colors.text, usePointStyle: true, boxWidth: 8 } },
+        legend: { labels: legendLabelOptions(colors) },
         tooltip: {
           mode: "index",
           intersect: false,
@@ -7857,7 +8215,7 @@
   async function fetchCycles() {
     if (!shouldShowCyclesTable()) return;
     const requestProvider = getCurrentProvider();
-    const requestAccount = requestProvider === "codex" ? State.codexAccount : null;
+    const requestAccount = requestAccountFor(requestProvider);
     const requestRange = State.cyclesRange;
     const requestSeq = (State.cyclesRequestSeq || 0) + 1;
     State.cyclesRequestSeq = requestSeq;
@@ -7906,15 +8264,16 @@
     if (loggingHistoryProviders.has(provider)) {
       const rangeDays = Math.min(30, Math.max(1, Math.ceil(State.cyclesRange / (24 * 60 * 60 * 1e3))));
       const dynamicLimit = Math.min(5e4, rangeDays * 24 * 60);
-      const accountParam = provider === "codex" ? codexAccountParam() : provider === "minimax" ? minimaxAccountParam() : provider === "alibaba" ? alibabaAccountParam() : "";
+      const accountParam = provider === "codex" ? codexAccountParam() : provider === "minimax" ? minimaxAccountParam() : provider === "alibaba" ? alibabaAccountParam() : provider === "anthropic" ? anthropicAccountParam() : "";
       const url2 = `/api/logging-history?provider=${provider}&limit=${dynamicLimit}&range=${rangeDays}${accountParam}`;
+      const dataKey = `${provider}${accountParam}`;
       try {
         const res = await authFetch(url2);
         if (!res.ok) throw new Error("Failed to fetch logging history");
         const data = await res.json();
         if (State.cyclesRequestSeq !== requestSeq) return;
         if (getCurrentProvider() !== requestProvider) return;
-        if (requestProvider === "codex" && State.codexAccount !== requestAccount) return;
+        if (requestAccountChanged(requestProvider, requestAccount)) return;
         if (State.cyclesRange !== requestRange) return;
         State.allCyclesData = (data.logs || []).map((log) => ({
           cycleId: log.id,
@@ -7927,8 +8286,21 @@
         if (isBalanceProvider(requestProvider)) State.balanceCurrency = data.currency || "";
         State.cyclesPage = 1;
         State.isLoggingHistory = true;
+        State.cyclesDataKey = dataKey;
+        State.cyclesFetchFailed = false;
         renderCyclesTable();
       } catch (err) {
+        if (State.cyclesRequestSeq !== requestSeq) return;
+        if (getCurrentProvider() !== requestProvider) return;
+        if (requestAccountChanged(requestProvider, requestAccount)) return;
+        if (State.cyclesRange !== requestRange) return;
+        if (State.cyclesDataKey !== dataKey) {
+          State.allCyclesData = [];
+          State.cyclesQuotaNames = [];
+        }
+        State.isLoggingHistory = true;
+        State.cyclesFetchFailed = true;
+        renderCyclesTable();
       }
       return;
     }
@@ -7940,7 +8312,7 @@
       const data = await res.json();
       if (State.cyclesRequestSeq !== requestSeq) return;
       if (getCurrentProvider() !== requestProvider) return;
-      if (requestProvider === "codex" && State.codexAccount !== requestAccount) return;
+      if (requestAccountChanged(requestProvider, requestAccount)) return;
       if (State.cyclesRange !== requestRange) return;
       State.allCyclesData = data.cycles || [];
       State.cyclesQuotaNames = data.quotaNames || [];
@@ -8063,9 +8435,10 @@
         <th data-sort-key="totalDelta" role="button" tabindex="0">Total \u0394${deltaUsesPercent ? " %" : ""} <span class="sort-arrow"></span></th>`;
     }
     quotaNames2.forEach((qn) => {
-      const displayName = getQuotaDisplayName(qn, provider);
+      const displayName = escapeHTML(getQuotaDisplayName(qn, provider));
+      const safeQuotaName = escapeHTML(qn);
       const suffix = usePercent && !windowProvider ? " %" : "";
-      headerHtml += `<th data-sort-key="cq_${qn}" role="button" tabindex="0">${displayName}${suffix} <span class="sort-arrow"></span></th>`;
+      headerHtml += `<th data-sort-key="cq_${safeQuotaName}" role="button" tabindex="0">${displayName}${suffix} <span class="sort-arrow"></span></th>`;
     });
     headerHtml += "</tr>";
     thead.innerHTML = headerHtml;
@@ -8168,7 +8541,7 @@
     };
     const colCount = (showAccount ? 1 : 0) + (isLoggingHistory ? 2 + quotaNames2.length : 5 + quotaNames2.length);
     if (pageData.length === 0) {
-      const emptyMsg = isLoggingHistory ? provider === "cursor" ? "No Cursor usage samples in this range." : "No logging data in this range." : provider === "cursor" ? "No Cursor billing-cycle samples in this range." : "No polling data in this range.";
+      const emptyMsg = isLoggingHistory ? State.cyclesFetchFailed ? "Could not load logging history. Retrying on the next refresh." : provider === "cursor" ? "No Cursor usage samples in this range." : "No logging data in this range." : provider === "cursor" ? "No Cursor billing-cycle samples in this range." : "No polling data in this range.";
       tbody.innerHTML = `<tr><td colspan="${colCount}" class="empty-state">${emptyMsg}</td></tr>`;
     } else {
       tbody.innerHTML = pageData.map((row) => {
@@ -8182,7 +8555,7 @@
         if (isLoggingHistory) {
           html = `<tr>
           ${accountTd}
-          <td>${row.cycleId}</td>
+          <td>${escapeHTML(row.cycleId)}</td>
           <td>${start ? formatDateTime(start) : "--"}</td>`;
         } else {
           let durationHrs, duration;
@@ -8201,13 +8574,13 @@
           } else if (isActive) {
             cycleLabel = '<span class="badge">Active</span>';
           } else {
-            cycleLabel = `${row.cycleId}`;
+            cycleLabel = escapeHTML(row.cycleId);
           }
           html = `<tr>
           ${accountTd}
           <td>${cycleLabel}</td>
           <td>${start ? formatDateTime(start) : "--"}</td>
-          <td>${end ? formatDateTime(end) : '<span class="badge">Active</span>'}</td>
+          <td>${end && !isActive ? formatDateTime(end) : "--"}</td>
           <td>${duration}</td>
           <td>${fmtCyclesWithRate(row.totalDelta, durationHrs, suffix)}</td>`;
         }
@@ -8247,7 +8620,7 @@
     if (infoEl) {
       const showStart = totalRows > 0 ? startIdx + 1 : 0;
       const showEnd = pageSize > 0 ? Math.min(startIdx + pageSize, totalRows) : totalRows;
-      infoEl.textContent = `Showing ${showStart}-${showEnd} of ${totalRows}`;
+      infoEl.textContent = totalRows > 0 ? `Showing ${showStart}-${showEnd} of ${totalRows}` : "";
     }
     if (paginationEl) {
       paginationEl.innerHTML = renderPagination("cycles", page, totalPages);
@@ -8262,7 +8635,7 @@
       return;
     }
     if (sessionsEl) sessionsEl.hidden = false;
-    const requestAccount = requestProvider === "codex" ? State.codexAccount : null;
+    const requestAccount = requestAccountFor(requestProvider);
     const requestSeq = (State.sessionsRequestSeq || 0) + 1;
     State.sessionsRequestSeq = requestSeq;
     try {
@@ -8271,7 +8644,7 @@
       const data = await res.json();
       if (State.sessionsRequestSeq !== requestSeq) return;
       if (getCurrentProvider() !== requestProvider) return;
-      if (requestProvider === "codex" && State.codexAccount !== requestAccount) return;
+      if (requestAccountChanged(requestProvider, requestAccount)) return;
       const provider = requestProvider;
       if (provider === "both") {
         let merged = [];
@@ -8388,7 +8761,7 @@
     const pageData = pageSize > 0 ? data.slice(startIdx, startIdx + pageSize) : data;
     if (infoEl) {
       if (total === 0) {
-        infoEl.textContent = "No results";
+        infoEl.textContent = "";
       } else {
         infoEl.textContent = `Showing ${startIdx + 1}-${Math.min(startIdx + pageData.length, total)} of ${total}`;
       }
@@ -8399,7 +8772,7 @@
       tbody.innerHTML = pageData.map((session) => {
         const c = session._computed;
         return `<tr class="session-row">
-        <td><span class="badge">${session._provider || "-"}</span></td>
+        <td><span class="badge">${escapeHTML(session._provider || "-")}</span></td>
         <td>${session.id.slice(0, 8)}${c.isActive ? ' <span class="badge">Active</span>' : ""}</td>
         <td>${c.start.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
         <td>${session.endedAt ? new Date(session.endedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "Active"}</td>
@@ -8537,11 +8910,11 @@
           <div class="session-detail-content">
             <div class="session-detail-grid">
               <div class="detail-item">
-                <span class="detail-label">${codexLabel0}</span>
+                <span class="detail-label">${escapeHTML(codexLabel0)}</span>
                 <span class="detail-value">${fmtPct(session.startSubRequests)} &rarr; ${fmtPct(session.maxSubRequests)} (${fmtDelta(session.startSubRequests, session.maxSubRequests)})</span>
               </div>
               <div class="detail-item">
-                <span class="detail-label">${codexLabel1}</span>
+                <span class="detail-label">${escapeHTML(codexLabel1)}</span>
                 <span class="detail-value">${fmtPct(session.startSearchRequests)} &rarr; ${fmtPct(session.maxSearchRequests)} (${fmtDelta(session.startSearchRequests, session.maxSearchRequests)})</span>
               </div>
               <div class="detail-item">
@@ -8899,7 +9272,7 @@
     <div class="modal-chart-container">
       <canvas id="modal-chart"></canvas>
     </div>
-    ${data.insight ? `<h3 class="modal-section-title">Insight</h3><div class="modal-insight">${data.insight}</div>` : ""}
+    ${data.insight ? `<h3 class="modal-section-title">Insight</h3><div class="modal-insight">${escapeHTML(data.insight)}</div>` : ""}
     <h3 class="modal-section-title">Recent Cycles</h3>
     <div class="table-wrapper">
       <table class="data-table" id="modal-cycles-table">
@@ -8908,8 +9281,7 @@
       </table>
     </div>
   `;
-    modal.hidden = false;
-    document.getElementById("modal-close").focus();
+    showDetailModal(modal);
     loadModalChart(quotaType, effectiveProvider);
     loadModalCycles(quotaType, effectiveProvider);
   }
@@ -9026,8 +9398,8 @@
   }
   function closeModal() {
     const modal = document.getElementById("detail-modal");
-    if (!modal) return;
-    modal.hidden = true;
+    if (!modal || modal.hidden) return;
+    hideDetailModal(modal);
     if (State.modalChart) {
       State.modalChart.destroy();
       State.modalChart = null;
@@ -9183,7 +9555,7 @@
       State.overviewGroupBy = categories[0].groupBy;
     }
     pillsContainer.innerHTML = categories.map(
-      (cat) => `<button class="filter-pill ${cat.groupBy === State.overviewGroupBy ? "active" : ""}" data-group-by="${cat.groupBy}">${cat.label}</button>`
+      (cat) => `<button class="filter-pill ${cat.groupBy === State.overviewGroupBy ? "active" : ""}" data-group-by="${escapeHTML(cat.groupBy)}">${escapeHTML(cat.label)}</button>`
     ).join("");
     pillsContainer.onclick = (e) => {
       const pill = e.target.closest(".filter-pill");
@@ -9216,7 +9588,7 @@
     if (!shouldShowOverviewTable()) return;
     const provider = getCurrentProvider();
     const requestProvider = provider;
-    const requestAccount = requestProvider === "codex" ? State.codexAccount : null;
+    const requestAccount = requestAccountFor(requestProvider);
     const categories = getOverviewCategories();
     if (categories.length === 0) return;
     if (!categories.some((cat) => cat.groupBy === State.overviewGroupBy)) {
@@ -9275,7 +9647,7 @@
       const data = await res.json();
       if (State.overviewRequestSeq !== requestSeq) return;
       if (getCurrentProvider() !== requestProvider) return;
-      if (requestProvider === "codex" && State.codexAccount !== requestAccount) return;
+      if (requestAccountChanged(requestProvider, requestAccount)) return;
       if (State.overviewGroupBy !== requestGroupBy) return;
       State.allOverviewData = data.cycles || [];
       State.overviewQuotaNames = data.quotaNames || [];
@@ -9314,10 +9686,11 @@
     }
     quotaNames2.forEach((qn) => {
       const isPrimary = qn === State.overviewGroupBy;
-      const displayName = getQuotaDisplayName(qn, overviewProv);
+      const displayName = escapeHTML(getQuotaDisplayName(qn, overviewProv));
+      const safeQuotaName = escapeHTML(qn);
       const suffix = usePercent ? " %" : "";
       const maxIndicator = isPrimary ? windowProvider ? " Peak" : " Max" : windowProvider ? " at peak" : "";
-      headerHtml += `<th data-sort-key="cq_${qn}" role="button" tabindex="0" ${isPrimary ? 'class="overview-primary-col"' : ""}>${displayName}${maxIndicator}${suffix} <span class="sort-arrow"></span></th>`;
+      headerHtml += `<th data-sort-key="cq_${safeQuotaName}" role="button" tabindex="0" ${isPrimary ? 'class="overview-primary-col"' : ""}>${displayName}${maxIndicator}${suffix} <span class="sort-arrow"></span></th>`;
     });
     headerHtml += "</tr>";
     thead.innerHTML = headerHtml;
@@ -9403,13 +9776,14 @@
         const duration = durationMs > 0 ? formatDuration(Math.floor(durationMs / 1e3)) : "--";
         const suffix = deltaUsesPercent ? "%" : "";
         const isActive = !end || row.cycleId === -1 || row.cycleId === "active";
-        const cycleLabel = isActive ? '<span class="badge">Active</span>' : `${row.cycleId}`;
+        const cycleLabel = isActive ? '<span class="badge">Active</span>' : escapeHTML(row.cycleId);
+        const endLabel = end && !isActive ? formatDateTime(end) : "--";
         const accountTd = showAccount ? `<td>${escapeHTML(row._account || "")}</td>` : "";
         let html = `<tr>
         ${accountTd}
         <td>${cycleLabel}</td>
         <td>${start ? formatDateTime(start) : "--"}</td>
-        <td>${end ? formatDateTime(end) : '<span class="badge">Active</span>'}</td>`;
+        <td>${endLabel}</td>`;
         if (windowProvider) {
           html += `<td>${row.resetsAt ? formatDateTime(row.resetsAt) : "--"}</td>`;
         }
@@ -9450,7 +9824,7 @@
     if (info) {
       const showStart = totalRows > 0 ? startIdx + 1 : 0;
       const showEnd = pageSize > 0 ? Math.min(startIdx + pageSize, totalRows) : totalRows;
-      info.textContent = `Showing ${showStart}-${showEnd} of ${totalRows}`;
+      info.textContent = totalRows > 0 ? `Showing ${showStart}-${showEnd} of ${totalRows}` : "";
     }
     if (pagination) {
       pagination.innerHTML = renderPagination("overview", page, totalPages);
@@ -9548,15 +9922,100 @@
       });
     }
   }
+  function providerSwitcherVisibleOptions(list) {
+    return [...list.querySelectorAll(".provider-tab[data-provider]")].filter((o) => !o.hidden);
+  }
+  function setProviderSwitcherHighlight(search, list, option) {
+    list.querySelectorAll(".provider-tab.highlighted").forEach((o) => o.classList.remove("highlighted"));
+    if (option) {
+      option.classList.add("highlighted");
+      search.setAttribute("aria-activedescendant", option.id);
+      if (typeof option.scrollIntoView === "function") option.scrollIntoView({ block: "nearest" });
+    } else {
+      search.removeAttribute("aria-activedescendant");
+    }
+  }
+  function filterProviderSwitcher(search, list, empty) {
+    const query = search.value.trim().toLowerCase();
+    let shown = 0;
+    list.querySelectorAll(".provider-tab[data-provider]").forEach((option) => {
+      const text = `${option.textContent} ${option.dataset.provider}`.toLowerCase();
+      const match = !query || text.includes(query);
+      option.hidden = !match;
+      if (match) shown += 1;
+    });
+    if (empty) empty.hidden = shown > 0;
+    const visible = providerSwitcherVisibleOptions(list);
+    const active = visible.find((o) => o.classList.contains("active"));
+    setProviderSwitcherHighlight(search, list, query ? visible[0] : active || visible[0]);
+  }
   function setupProviderSelector() {
-    const tabs = document.getElementById("provider-tabs");
-    if (!tabs) return;
-    tabs.querySelectorAll(".provider-tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const provider = tab.dataset.provider;
-        saveDefaultProvider(provider);
-        window.location.href = `${BASE_PATH}/?provider=${provider}`;
-      });
+    const nav = document.getElementById("provider-nav");
+    const trigger = document.getElementById("provider-switcher-trigger");
+    const panel = document.getElementById("provider-switcher-panel");
+    const search = document.getElementById("provider-switcher-search");
+    const list = document.getElementById("provider-tabs");
+    const empty = document.getElementById("provider-switcher-empty");
+    if (!nav) return;
+    nav.querySelectorAll(".provider-tab[data-provider]").forEach((link) => {
+      link.addEventListener("click", () => saveDefaultProvider(link.dataset.provider));
+    });
+    if (!trigger || !panel || !search || !list) return;
+    const isOpen = () => !panel.hidden;
+    const close = (returnFocus) => {
+      if (!isOpen()) return;
+      panel.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", onOutside, true);
+      if (returnFocus) trigger.focus();
+    };
+    const open = () => {
+      if (isOpen()) return;
+      panel.hidden = false;
+      trigger.setAttribute("aria-expanded", "true");
+      search.value = "";
+      filterProviderSwitcher(search, list, empty);
+      search.focus();
+      document.addEventListener("pointerdown", onOutside, true);
+    };
+    function onOutside(e) {
+      if (!panel.contains(e.target) && !trigger.contains(e.target)) close(false);
+    }
+    trigger.addEventListener("click", () => isOpen() ? close(true) : open());
+    trigger.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        open();
+      }
+    });
+    search.addEventListener("input", () => filterProviderSwitcher(search, list, empty));
+    search.addEventListener("keydown", (e) => {
+      const visible = providerSwitcherVisibleOptions(list);
+      const current = list.querySelector(".provider-tab.highlighted");
+      const idx = visible.indexOf(current);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (visible.length === 0) return;
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        const next = idx < 0 ? step > 0 ? 0 : visible.length - 1 : (idx + step + visible.length) % visible.length;
+        setProviderSwitcherHighlight(search, list, visible[next]);
+      } else if (e.key === "Home" || e.key === "End") {
+        if (visible.length === 0) return;
+        e.preventDefault();
+        setProviderSwitcherHighlight(search, list, e.key === "Home" ? visible[0] : visible[visible.length - 1]);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (current && !current.hidden) current.click();
+      }
+    });
+    panel.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close(true);
+      }
+    });
+    panel.addEventListener("focusout", (e) => {
+      if (e.relatedTarget && !panel.contains(e.relatedTarget) && e.relatedTarget !== trigger) close(false);
     });
   }
   function setupHeaderActions() {
@@ -9614,6 +10073,7 @@
       fetchCurrent();
       fetchDeepInsights();
       fetchHistory();
+      if (getCurrentProvider() === "anthropic") loadAnthropicAccounts(true);
       if (shouldShowCyclesTable() && _lazyLoaded.has(".cycles-section")) fetchCycles();
       if (shouldShowOverviewTable() && _lazyLoaded.has(".cycle-overview-section")) fetchCycleOverview();
       if (shouldShowSessionsTable() && _lazyLoaded.has(".sessions-section")) fetchSessions();
@@ -10075,7 +10535,7 @@
       const subRow = createProviderToggleRow({
         key,
         name: escapeHtml(account.name),
-        desc: isDeleted ? "Account deleted" : `MiniMax account: ${escapeHtml(account.name)}${account.region ? " (" + account.region + ")" : ""}`,
+        desc: isDeleted ? "Account deleted" : `MiniMax account: ${escapeHtml(account.name)}${account.region ? " (" + escapeHTML(account.region) + ")" : ""}`,
         vis,
         configured: !isDeleted && account.hasKey,
         autoDetectable: false,
@@ -10361,7 +10821,7 @@
             const key = `codex:${profile.id}`;
             items.push({
               key,
-              name: profiles.length > 1 ? `Codex - ${escapeHtml(profile.name)}` : codexStatus?.name || "Codex",
+              name: profiles.length > 1 ? `Codex - ${profile.name}` : codexStatus?.name || "Codex",
               meta: profiles.length > 1 ? "Per-account Codex usage" : `${codexStatus?.pollingEnabled === false ? "Telemetry Off" : "Telemetry On"} \xB7 ${codexStatus?.dashboardVisible === false ? "Hidden from dashboard" : "Visible in dashboard"}`,
               dashboardVisible: codexStatus ? codexStatus.dashboardVisible !== false : true
             });
@@ -10395,12 +10855,14 @@
     grok: "Grok",
     kimi: "Kimi",
     mistral: "Mistral",
-    opencode: "OpenCode",
+    opencode: "OpenCode Go",
     ollama: "Ollama",
     muse: "Muse",
     commandcode: "Command Code",
     zenmux: "Zenmux",
     alibaba: "Alibaba",
+    moonshot: "Moonshot",
+    deepseek: "DeepSeek",
     "api-integrations": "API Integrations",
     both: "All"
   };
@@ -10923,9 +11385,9 @@
       fields: [
         { id: "source", label: "Data Source", type: "select", options: [
           { value: "auto", text: "Auto (statusline + API fallback)" },
-          { value: "statusline", text: "Statusline Only (zero API calls)" },
+          { value: "statusline", text: "Statusline Only (no API calls for Claude Code logins)" },
           { value: "api", text: "API Only (no statusline)" }
-        ], default: "auto", hint: "Auto uses Claude Code's statusline for live data and polls the API every N cycles for supplementary quotas." },
+        ], default: "auto", hint: "Applies to the Claude Code logins on this machine. Auto uses Claude Code's statusline for live data and polls the API every N cycles for supplementary quotas. Accounts added through ANTHROPIC_TOKEN_* variables or profile files are always polled through the API." },
         { id: "api_poll_cycle_interval", label: "API Poll Cycle Interval", type: "number", min: 1, max: 100, default: 10, hint: "Full API poll every N cycles (e.g., 10 = every 10th poll). Only applies in Auto mode." },
         { id: "staleness_minutes", label: "Statusline Staleness (minutes)", type: "number", min: 1, max: 60, default: 5, hint: "How old the statusline data can be before falling back to API polling." },
         { id: "cc_detection", label: "Claude Code Detection", type: "select", options: [
@@ -11051,8 +11513,8 @@
       desc: "Configure Ollama Cloud included usage tracking. Changes take effect after daemon restart.",
       fields: [
         { id: "api_key", label: "API Key", type: "password", placeholder: "Not configured", hint: "Ollama API key from https://ollama.com/settings/keys. Overrides OLLAMA_API_KEY from .env.", sensitive: true },
-        { id: "monthly_limit", label: "Monthly Limit", type: "text", placeholder: "Derived from plan", hint: "Included monthly usage cap in USD. Leave empty to derive from your plan (Pro $60, Max $300, Team $1,000). Overrides OLLAMA_MONTHLY_LIMIT." },
-        { id: "reset_day", label: "Reset Day", type: "text", placeholder: "Account anniversary", hint: "Day of month your included usage resets (1-31). Leave empty to use your account anniversary. Overrides OLLAMA_RESET_DAY." }
+        { id: "monthly_limit", label: "Monthly Limit", type: "text", placeholder: "API or environment", hint: "Optional monthly included-usage limit in USD. Leave empty to use OLLAMA_MONTHLY_LIMIT, or the limit reported by Ollama if unset. Does not apply to session/weekly plans." },
+        { id: "reset_day", label: "Reset Day", type: "text", placeholder: "API or environment", hint: "Optional monthly reset day (1-31) at 00:00 UTC. Days beyond the end of a month use its last day. Leave empty to use OLLAMA_RESET_DAY, or the reset reported by Ollama if unset. Does not apply to session/weekly plans." }
       ]
     },
     muse: {
@@ -11115,9 +11577,9 @@
     modal._effectiveDefaults = effectiveDefaults;
     let buildFieldsHTML = () => {
       if (config.fields.length === 0) {
-        return `<p style="color:var(--text-secondary);font-size:14px;margin:0">${config.desc}</p>`;
+        return `<p style="color:var(--text-secondary);font-size:var(--text-label);margin:0">${config.desc}</p>`;
       }
-      let html = `<p style="color:var(--text-secondary);font-size:13px;margin:0 0 20px">${config.desc}</p>`;
+      let html = `<p style="color:var(--text-secondary);font-size:var(--text-label);margin:0 0 20px">${config.desc}</p>`;
       html += '<div class="settings-fields">';
       config.fields.forEach((f) => {
         html += '<div class="settings-field">';
@@ -11152,7 +11614,7 @@
       return html;
     };
     if (providerKey === "codex") {
-      let profilesHTML = '<div class="codex-modal-profiles"><h4 style="margin:0 0 12px;font-size:13px;color:var(--text-secondary)">Saved Profiles</h4>';
+      let profilesHTML = '<div class="codex-modal-profiles"><h4 style="margin:0 0 12px;font-size:var(--text-label);color:var(--text-secondary)">Saved Profiles</h4>';
       profilesHTML += '<div id="codex-profiles-list">Loading...</div>';
       profilesHTML += "</div>";
       bodyEl.innerHTML = profilesHTML + buildFieldsHTML();
@@ -11161,23 +11623,20 @@
         const res = await authFetch(`${API_BASE}/api/codex/profiles`);
         if (res.ok) {
           const data = await res.json();
-          const profiles = Array.isArray(data.profiles) ? data.profiles : [];
+          const profiles = (Array.isArray(data.profiles) ? data.profiles : []).filter((profile) => !profile.deletedAt);
           if (profiles.length === 0) {
-            profilesList.innerHTML = '<p style="color:var(--text-secondary);font-size:13px;margin:0">No profiles saved. Save your first profile using the CLI: <code>onwatch codex profile save &lt;name&gt;</code></p>';
+            profilesList.innerHTML = '<p style="color:var(--text-secondary);font-size:var(--text-label);margin:0">No profiles saved. Save your first profile using the CLI: <code>onwatch codex profile save &lt;name&gt;</code></p>';
           } else {
             let html = "";
             profiles.forEach((profile) => {
-              const isDeleted = !!profile.deletedAt;
               html += `<div class="codex-profile-item" style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border-light)">`;
               html += `<div>`;
               html += `<div style="font-weight:500">${escapeHtml(profile.name)}</div>`;
-              html += `<div style="font-size:12px;color:var(--text-secondary)">${isDeleted ? "Deleted" : "Active"}</div>`;
+              html += `<div style="font-size:var(--text-caption);color:var(--text-secondary)">Active</div>`;
               html += `</div>`;
               html += `<div style="display:flex;gap:8px">`;
-              if (!isDeleted) {
-                html += `<button class="codex-profile-action-btn" data-action="refresh" data-name="${escapeHtml(profile.name)}" title="Refresh from current auth.json" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Refresh</button>`;
-              }
-              html += `<button class="codex-profile-action-btn" data-action="delete" data-name="${escapeHtml(profile.name)}" title="Delete profile" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:${isDeleted ? "var(--text-disabled)" : "var(--md-error,#b3261e)"}">Delete</button>`;
+              html += `<button class="codex-profile-action-btn" data-action="refresh" data-name="${escapeHtml(profile.name)}" title="Refresh from current auth.json" style="padding:4px 8px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Refresh</button>`;
+              html += `<button class="codex-profile-action-btn" data-action="delete" data-name="${escapeHtml(profile.name)}" title="Delete profile" style="padding:4px 8px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--md-error,#b3261e)">Delete</button>`;
               html += `</div></div>`;
             });
             profilesList.innerHTML = html;
@@ -11209,17 +11668,17 @@
             });
           }
         } else {
-          profilesList.innerHTML = '<p style="color:var(--text-secondary);font-size:13px">Failed to load profiles</p>';
+          profilesList.innerHTML = '<p style="color:var(--text-secondary);font-size:var(--text-label)">Failed to load profiles</p>';
         }
       } catch (e) {
-        profilesList.innerHTML = '<p style="color:var(--text-secondary);font-size:13px">Failed to load profiles</p>';
+        profilesList.innerHTML = '<p style="color:var(--text-secondary);font-size:var(--text-label)">Failed to load profiles</p>';
       }
     } else if (providerKey === "minimax") {
       let accountsHTML = '<div class="minimax-modal-accounts">';
-      accountsHTML += '<p style="color:var(--text-secondary);font-size:13px;margin:0 0 16px">' + config.desc + "</p>";
+      accountsHTML += '<p style="color:var(--text-secondary);font-size:var(--text-label);margin:0 0 16px">' + config.desc + "</p>";
       accountsHTML += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">';
-      accountsHTML += '<h4 style="margin:0;font-size:13px;color:var(--text-secondary)">Accounts</h4>';
-      accountsHTML += '<button id="minimax-add-account-btn" style="padding:4px 12px;font-size:12px;background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">+ Add Account</button>';
+      accountsHTML += '<h4 style="margin:0;font-size:var(--text-label);color:var(--text-secondary)">Accounts</h4>';
+      accountsHTML += '<button id="minimax-add-account-btn" style="padding:4px 12px;font-size:var(--text-caption);background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">+ Add Account</button>';
       accountsHTML += "</div>";
       accountsHTML += '<div id="minimax-accounts-list">Loading...</div>';
       accountsHTML += '<div id="minimax-add-form" hidden style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-inset)">';
@@ -11229,8 +11688,8 @@
       accountsHTML += '<div class="settings-field"><label for="minimax-new-region">Region</label><select id="minimax-new-region" class="settings-input"><option value="global">Global</option><option value="cn">China</option></select></div>';
       accountsHTML += "</div>";
       accountsHTML += '<div style="display:flex;gap:8px;margin-top:8px">';
-      accountsHTML += '<button id="minimax-save-new-btn" style="padding:4px 12px;font-size:12px;background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">Save</button>';
-      accountsHTML += '<button id="minimax-cancel-new-btn" style="padding:4px 12px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Cancel</button>';
+      accountsHTML += '<button id="minimax-save-new-btn" style="padding:4px 12px;font-size:var(--text-caption);background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">Save</button>';
+      accountsHTML += '<button id="minimax-cancel-new-btn" style="padding:4px 12px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Cancel</button>';
       accountsHTML += "</div></div>";
       accountsHTML += "</div>";
       bodyEl.innerHTML = accountsHTML;
@@ -11277,7 +11736,7 @@
           const data = await res.json();
           const accounts = Array.isArray(data.accounts) ? data.accounts : [];
           if (accounts.length === 0) {
-            accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:13px;margin:0">No accounts configured. Add your first MiniMax account above.</p>';
+            accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:var(--text-label);margin:0">No accounts configured. Add your first MiniMax account above.</p>';
           } else {
             let html = "";
             accounts.forEach((account) => {
@@ -11286,14 +11745,14 @@
               html += `<div class="minimax-account-item" style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border-light)">`;
               html += `<div style="flex:1">`;
               html += `<div style="font-weight:500">${escapeHtml(account.name)}</div>`;
-              html += `<div style="font-size:12px;color:var(--text-secondary)">${isDeleted ? "Deleted" : regionLabel + " - " + (account.hasKey ? "Key configured" : "No key set")}</div>`;
+              html += `<div style="font-size:var(--text-caption);color:var(--text-secondary)">${isDeleted ? "Deleted" : regionLabel + " - " + (account.hasKey ? "Key configured" : "No key set")}</div>`;
               html += `</div>`;
               html += `<div style="display:flex;gap:8px;align-items:center">`;
               if (!isDeleted) {
-                html += `<button class="minimax-acct-btn" data-action="edit" data-id="${account.id}" data-name="${escapeHtml(account.name)}" data-region="${account.region || "global"}" data-has-key="${account.hasKey}" title="Edit account" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Edit</button>`;
-                html += `<button class="minimax-acct-btn" data-action="delete" data-id="${account.id}" data-name="${escapeHtml(account.name)}" title="Delete account" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--md-error,#b3261e)">Delete</button>`;
+                html += `<button class="minimax-acct-btn" data-action="edit" data-id="${account.id}" data-name="${escapeHtml(account.name)}" data-region="${escapeHtml(account.region || "global")}" data-has-key="${account.hasKey}" title="Edit account" style="padding:4px 8px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Edit</button>`;
+                html += `<button class="minimax-acct-btn" data-action="delete" data-id="${account.id}" data-name="${escapeHtml(account.name)}" title="Delete account" style="padding:4px 8px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--md-error,#b3261e)">Delete</button>`;
               } else {
-                html += `<button class="minimax-acct-btn" data-action="restore" data-id="${account.id}" data-name="${escapeHtml(account.name)}" title="Restore account" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--accent-teal,#0d9488)">Restore</button>`;
+                html += `<button class="minimax-acct-btn" data-action="restore" data-id="${account.id}" data-name="${escapeHtml(account.name)}" title="Restore account" style="padding:4px 8px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--accent-teal,#0d9488)">Restore</button>`;
               }
               html += `</div></div>`;
             });
@@ -11351,13 +11810,13 @@
                   const hasKey = btn.dataset.hasKey === "true";
                   item.innerHTML = `<div style="width:100%">
                   <div class="settings-fields" style="gap:8px">
-                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:12px">Name</label><input type="text" class="settings-input minimax-edit-name" value="${escapeHtml(currentName)}" /></div>
-                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:12px">API Key</label><input type="password" class="settings-input minimax-edit-key" placeholder="${hasKey ? "Key configured - leave blank to keep" : "Enter API key"}" autocomplete="off" /></div>
-                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:12px">Region</label><select class="settings-input minimax-edit-region"><option value="global"${currentRegion !== "cn" ? " selected" : ""}>Global</option><option value="cn"${currentRegion === "cn" ? " selected" : ""}>China</option></select></div>
+                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:var(--text-caption)">Name</label><input type="text" class="settings-input minimax-edit-name" value="${escapeHtml(currentName)}" /></div>
+                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:var(--text-caption)">API Key</label><input type="password" class="settings-input minimax-edit-key" placeholder="${hasKey ? "Key configured - leave blank to keep" : "Enter API key"}" autocomplete="off" /></div>
+                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:var(--text-caption)">Region</label><select class="settings-input minimax-edit-region"><option value="global"${currentRegion !== "cn" ? " selected" : ""}>Global</option><option value="cn"${currentRegion === "cn" ? " selected" : ""}>China</option></select></div>
                   </div>
                   <div style="display:flex;gap:8px;margin-top:8px">
-                    <button class="minimax-edit-save" data-id="${id}" style="padding:4px 12px;font-size:12px;background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">Save</button>
-                    <button class="minimax-edit-cancel" style="padding:4px 12px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Cancel</button>
+                    <button class="minimax-edit-save" data-id="${id}" style="padding:4px 12px;font-size:var(--text-caption);background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">Save</button>
+                    <button class="minimax-edit-cancel" style="padding:4px 12px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Cancel</button>
                   </div>
                 </div>`;
                   item.querySelector(".minimax-edit-cancel")?.addEventListener("click", () => openProviderSettingsModal("minimax"));
@@ -11401,17 +11860,17 @@
             });
           }
         } else {
-          accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:13px">Failed to load accounts</p>';
+          accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:var(--text-label)">Failed to load accounts</p>';
         }
       } catch (e) {
-        accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:13px">Failed to load accounts</p>';
+        accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:var(--text-label)">Failed to load accounts</p>';
       }
     } else if (providerKey === "alibaba") {
       let accountsHTML = '<div class="alibaba-modal-accounts">';
-      accountsHTML += '<p style="color:var(--text-secondary);font-size:13px;margin:0 0 16px">' + config.desc + "</p>";
+      accountsHTML += '<p style="color:var(--text-secondary);font-size:var(--text-label);margin:0 0 16px">' + config.desc + "</p>";
       accountsHTML += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">';
-      accountsHTML += '<h4 style="margin:0;font-size:13px;color:var(--text-secondary)">Accounts</h4>';
-      accountsHTML += '<button id="alibaba-add-account-btn" style="padding:4px 12px;font-size:12px;background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">+ Add Account</button>';
+      accountsHTML += '<h4 style="margin:0;font-size:var(--text-label);color:var(--text-secondary)">Accounts</h4>';
+      accountsHTML += '<button id="alibaba-add-account-btn" style="padding:4px 12px;font-size:var(--text-caption);background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">+ Add Account</button>';
       accountsHTML += "</div>";
       accountsHTML += '<div id="alibaba-accounts-list">Loading...</div>';
       accountsHTML += '<div id="alibaba-add-form" hidden style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-inset)">';
@@ -11421,8 +11880,8 @@
       accountsHTML += '<div class="settings-field"><label for="alibaba-new-region">Region</label><input type="text" id="alibaba-new-region" class="settings-input" value="ap-southeast-1" placeholder="ap-southeast-1" autocomplete="off" /></div>';
       accountsHTML += "</div>";
       accountsHTML += '<div style="display:flex;gap:8px;margin-top:8px">';
-      accountsHTML += '<button id="alibaba-save-new-btn" style="padding:4px 12px;font-size:12px;background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">Save</button>';
-      accountsHTML += '<button id="alibaba-cancel-new-btn" style="padding:4px 12px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Cancel</button>';
+      accountsHTML += '<button id="alibaba-save-new-btn" style="padding:4px 12px;font-size:var(--text-caption);background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">Save</button>';
+      accountsHTML += '<button id="alibaba-cancel-new-btn" style="padding:4px 12px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Cancel</button>';
       accountsHTML += "</div></div>";
       accountsHTML += "</div>";
       bodyEl.innerHTML = accountsHTML;
@@ -11469,7 +11928,7 @@
           const data = await res.json();
           const accounts = Array.isArray(data.accounts) ? data.accounts : [];
           if (accounts.length === 0) {
-            accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:13px;margin:0">No accounts configured. Add your first Alibaba account above.</p>';
+            accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:var(--text-label);margin:0">No accounts configured. Add your first Alibaba account above.</p>';
           } else {
             let html = "";
             accounts.forEach((account) => {
@@ -11478,14 +11937,14 @@
               html += `<div class="alibaba-account-item" style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border-light)">`;
               html += `<div style="flex:1">`;
               html += `<div style="font-weight:500">${escapeHtml(account.name)}</div>`;
-              html += `<div style="font-size:12px;color:var(--text-secondary)">${isDeleted ? "Deleted" : escapeHTML(regionLabel) + " - " + (account.hasCookies ? "Cookies configured" : "No cookies set")}</div>`;
+              html += `<div style="font-size:var(--text-caption);color:var(--text-secondary)">${isDeleted ? "Deleted" : escapeHTML(regionLabel) + " - " + (account.hasCookies ? "Cookies configured" : "No cookies set")}</div>`;
               html += `</div>`;
               html += `<div style="display:flex;gap:8px;align-items:center">`;
               if (!isDeleted) {
-                html += `<button class="alibaba-acct-btn" data-action="edit" data-id="${account.id}" data-name="${escapeHtml(account.name)}" data-region="${escapeHtml(account.region || "ap-southeast-1")}" data-has-key="${account.hasCookies}" title="Edit account" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Edit</button>`;
-                html += `<button class="alibaba-acct-btn" data-action="delete" data-id="${account.id}" data-name="${escapeHtml(account.name)}" title="Delete account" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--md-error,#b3261e)">Delete</button>`;
+                html += `<button class="alibaba-acct-btn" data-action="edit" data-id="${account.id}" data-name="${escapeHtml(account.name)}" data-region="${escapeHtml(account.region || "ap-southeast-1")}" data-has-key="${account.hasCookies}" title="Edit account" style="padding:4px 8px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Edit</button>`;
+                html += `<button class="alibaba-acct-btn" data-action="delete" data-id="${account.id}" data-name="${escapeHtml(account.name)}" title="Delete account" style="padding:4px 8px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--md-error,#b3261e)">Delete</button>`;
               } else {
-                html += `<button class="alibaba-acct-btn" data-action="restore" data-id="${account.id}" data-name="${escapeHtml(account.name)}" title="Restore account" style="padding:4px 8px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--accent-teal,#0d9488)">Restore</button>`;
+                html += `<button class="alibaba-acct-btn" data-action="restore" data-id="${account.id}" data-name="${escapeHtml(account.name)}" title="Restore account" style="padding:4px 8px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--accent-teal,#0d9488)">Restore</button>`;
               }
               html += `</div></div>`;
             });
@@ -11543,13 +12002,13 @@
                   const hasKey = btn.dataset.hasKey === "true";
                   item.innerHTML = `<div style="width:100%">
                   <div class="settings-fields" style="gap:8px">
-                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:12px">Name</label><input type="text" class="settings-input alibaba-edit-name" value="${escapeHtml(currentName)}" /></div>
-                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:12px">Session Cookies</label><textarea class="settings-input alibaba-edit-key" rows="4" placeholder="${hasKey ? "Cookies configured - leave blank to keep" : "Paste cookies"}" autocomplete="off" spellcheck="false"></textarea></div>
-                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:12px">Region</label><input type="text" class="settings-input alibaba-edit-region" value="${escapeHtml(currentRegion)}" autocomplete="off" /></div>
+                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:var(--text-caption)">Name</label><input type="text" class="settings-input alibaba-edit-name" value="${escapeHtml(currentName)}" /></div>
+                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:var(--text-caption)">Session Cookies</label><textarea class="settings-input alibaba-edit-key" rows="4" placeholder="${hasKey ? "Cookies configured - leave blank to keep" : "Paste cookies"}" autocomplete="off" spellcheck="false"></textarea></div>
+                    <div class="settings-field" style="margin-bottom:4px"><label style="font-size:var(--text-caption)">Region</label><input type="text" class="settings-input alibaba-edit-region" value="${escapeHtml(currentRegion)}" autocomplete="off" /></div>
                   </div>
                   <div style="display:flex;gap:8px;margin-top:8px">
-                    <button class="alibaba-edit-save" data-id="${id}" style="padding:4px 12px;font-size:12px;background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">Save</button>
-                    <button class="alibaba-edit-cancel" style="padding:4px 12px;font-size:12px;background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Cancel</button>
+                    <button class="alibaba-edit-save" data-id="${id}" style="padding:4px 12px;font-size:var(--text-caption);background:var(--md-primary,#6750a4);color:#fff;border:none;border-radius:4px;cursor:pointer">Save</button>
+                    <button class="alibaba-edit-cancel" style="padding:4px 12px;font-size:var(--text-caption);background:var(--surface-inset);border:1px solid var(--border);border-radius:4px;cursor:pointer">Cancel</button>
                   </div>
                 </div>`;
                   item.querySelector(".alibaba-edit-cancel")?.addEventListener("click", () => openProviderSettingsModal("alibaba"));
@@ -11593,21 +12052,20 @@
             });
           }
         } else {
-          accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:13px">Failed to load accounts</p>';
+          accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:var(--text-label)">Failed to load accounts</p>';
         }
       } catch (e) {
-        accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:13px">Failed to load accounts</p>';
+        accountsList.innerHTML = '<p style="color:var(--text-secondary);font-size:var(--text-label)">Failed to load accounts</p>';
       }
     } else {
       const intro = providerKey === "mistral" ? `<div class="provider-intro provider-intro-settings">${mistralIntroHTML("settings")}</div>` : "";
       bodyEl.innerHTML = intro + buildFieldsHTML();
     }
     modal.dataset.providerKey = providerKey;
-    modal.hidden = false;
+    showDetailModal(modal);
   }
   function closeProviderSettingsModal() {
-    const modal = document.getElementById("provider-settings-modal");
-    if (modal) modal.hidden = true;
+    hideDetailModal(document.getElementById("provider-settings-modal"));
   }
   async function saveProviderSettings() {
     const modal = document.getElementById("provider-settings-modal");
@@ -12126,7 +12584,7 @@
       var warning = document.createElement("div");
       warning.className = "push-http-warning";
       warning.textContent = "Requires HTTPS connection. Push notifications are unavailable over HTTP.";
-      warning.style.cssText = "color: #dc2626; font-size: 11px; margin-top: 4px;";
+      warning.style.cssText = "color: #dc2626; font-size: var(--text-caption); margin-top: 4px;";
       statusLabel.parentNode.appendChild(warning);
       return;
     }
@@ -12406,6 +12864,8 @@
       { key: "monthly", label: "Monthly Limit" }
     ],
     ollama: [
+      { key: "session", label: "Session Usage" },
+      { key: "weekly", label: "Weekly Usage" },
       { key: "monthly", label: "Monthly Included Usage" }
     ],
     muse: [
@@ -12557,9 +13017,7 @@
   }
   function escapeHtml(str) {
     if (!str) return "";
-    const div = document.createElement("div");
-    div.textContent = str;
-    return div.innerHTML;
+    return escapeHTML(str);
   }
   async function updateNotificationCenter() {
     const alerts = await fetchSystemAlerts();
@@ -12665,12 +13123,12 @@
     } catch (_) {
     }
     const urlParams = new URLSearchParams(window.location.search);
-    const providerTabs = document.getElementById("provider-tabs");
-    if (!urlParams.has("provider") && providerTabs) {
+    const providerNav = document.getElementById("provider-nav");
+    if (!urlParams.has("provider") && providerNav) {
       const savedProvider = loadDefaultProvider();
       if (savedProvider) {
-        const availableProviders = [...providerTabs.querySelectorAll(".provider-tab")].map((t) => t.dataset.provider);
-        if (availableProviders.includes(savedProvider) && savedProvider !== availableProviders[0]) {
+        const availableProviders = [...providerNav.querySelectorAll(".provider-tab[data-provider]")].map((t) => t.dataset.provider);
+        if (availableProviders.includes(savedProvider) && savedProvider !== providerNav.dataset.defaultProvider) {
           window.location.href = `${BASE_PATH}/?provider=${savedProvider}`;
           return;
         }
@@ -12698,6 +13156,11 @@
       updateAlibabaAccountTabsVisibility();
     }
     initAlibabaAccountTabs();
+    if (getCurrentProvider() === "anthropic") {
+      await loadAnthropicAccounts();
+    }
+    initAnthropicAccountMenu();
+    rememberQuotaGridHeight();
     loadAPIIntegrationsPreferences();
     initTheme();
     initLayoutToggle();
@@ -12718,7 +13181,12 @@
       initChart();
       Promise.all([
         loadHiddenInsights(),
-        fetchCurrent(),
+        // The reserved card height (see rememberQuotaGridHeight) only holds
+        // until the first current-data read settles: a provider with nothing to
+        // show must not keep an empty block.
+        fetchCurrent().finally(() => {
+          document.querySelectorAll(".quota-grid").forEach((g) => g.classList.add("quota-grid-settled"));
+        }),
         fetchDeepInsights(),
         fetchHistory("6h")
       ]);
@@ -12936,5 +13404,36 @@
       add("Pay-as-you-go spend", mistralMoney(b.amount, b.currency), b.amount == null ? "Mistral has not returned a reliable spend amount." : new Date(b.periodStart).toLocaleDateString() + " - " + new Date(b.periodEnd).toLocaleDateString(), b.capturedAt && b.amount != null ? (b.status === "stale" ? "Stale \xB7 " : "") + "Updated " + new Date(b.capturedAt).toLocaleString() : "You can hide PAYG in Settings > Providers > Mistral.", null);
     }
     renderMistralConnection(data);
+  }
+
+  // frontend/card-entrance.js
+  var CARD_ENTRANCE_SETTLE_AFTER_LAST_END_MS = 120;
+  var CARD_ENTRANCE_SETTLE_CAP_MS = 2e3;
+  function watchCardEntrance(doc) {
+    let settleTimer = null;
+    let capTimer = null;
+    function settle() {
+      clearTimeout(settleTimer);
+      clearTimeout(capTimer);
+      doc.documentElement.classList.add("cards-settled");
+      doc.removeEventListener("animationstart", onStart, true);
+      doc.removeEventListener("animationend", onEnd, true);
+    }
+    function onStart(e) {
+      if (e.animationName !== "cardEntrance") return;
+      if (capTimer === null) capTimer = setTimeout(settle, CARD_ENTRANCE_SETTLE_CAP_MS);
+      clearTimeout(settleTimer);
+    }
+    function onEnd(e) {
+      if (e.animationName !== "cardEntrance") return;
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(settle, CARD_ENTRANCE_SETTLE_AFTER_LAST_END_MS);
+    }
+    doc.addEventListener("animationstart", onStart, true);
+    doc.addEventListener("animationend", onEnd, true);
+  }
+  Object.assign(globalThis, { watchCardEntrance });
+  if (typeof document !== "undefined" && document.documentElement && document.documentElement.classList) {
+    watchCardEntrance(document);
   }
 })();

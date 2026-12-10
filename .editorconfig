@@ -4,8 +4,7 @@
 # gofmt's tabs, which they set themselves; nothing here reaches them.
 #
 # legacy.js is not formatted yet (see internal/web/frontend/biome.jsonc), but its
-# style is this one - 2 spaces, LF - apart from ~10 tab-indented lines at
-# 6427-6453.
+# style is this one - 2 spaces, LF - apart from a few tab-indented lines.
 root = true
 
 [internal/web/frontend/**.{js,mjs}]

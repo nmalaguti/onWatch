@@ -91,7 +91,8 @@ describe('the Ollama monthly card', () => {
 
     await api.answer(ollama(monthly({ used: 7.5, limitUnknown: true }), { models }));
 
-    expect(breakdown.querySelector('.ollama-model-title').textContent).toBe('Model Usage This Month');
+    // The payload names no range, so the title does not guess one.
+    expect(breakdown.querySelector('.ollama-model-title').textContent).toBe('Model Usage');
     const rows = [...breakdown.querySelectorAll('.ollama-model-row')];
     expect(rows.map((row) => row.querySelector('.ollama-model-name').textContent)).toEqual([
       'llama3.2:8b',
@@ -105,6 +106,17 @@ describe('the Ollama monthly card', () => {
     await api.answer(ollama(monthly({ used: 7.5, limitUnknown: true }), { models: [] }));
     expect(breakdown.querySelectorAll('.ollama-model-row')).toHaveLength(0);
     expect(breakdown.querySelector('.ollama-model-title')).toBeNull();
+  });
+
+  it('names the 7-day range only when the payload says so', async () => {
+    addElement('quota-grid-ollama');
+    const breakdown = addElement('ollama-model-breakdown');
+    const api = stubCurrentAPI();
+    const models = [{ name: 'llama3.2:8b', requestCount: 3, cost: 0 }];
+
+    await api.answer(ollama(monthly({ used: 7.5, limitUnknown: true }), { models, modelsRange: '7d' }));
+
+    expect(breakdown.querySelector('.ollama-model-title').textContent).toBe('Model Usage - Last 7 Days');
   });
 
   it('renders a model name as text, never as markup', async () => {

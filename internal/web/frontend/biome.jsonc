@@ -47,10 +47,10 @@
 
   "overrides": [
     {
-      // legacy.js is 14.8k lines of unmigrated dashboard code. Formatting it
+      // legacy.js is some 15k lines of unmigrated dashboard code. Formatting it
       // would bury the diff and conflict with every upstream rebase. Its style is
-      // the project's - 2 spaces, LF - apart from ~10 tab-indented lines at
-      // 6427-6453, and a first pass would still churn all of it. The formatter is
+      // the project's - 2 spaces, LF - apart from a few tab-indented lines,
+      // and a first pass would still churn all of it. The formatter is
       // turned on per module as legacy.js is split up, so it gets only the
       // plugins.
       "includes": ["legacy.js"],

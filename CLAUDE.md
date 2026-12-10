@@ -38,9 +38,10 @@ internal/
 
 ```bash
 ./app.sh --build            # Build production binary
-./app.sh --test             # Run all tests with race detection and coverage
+./app.sh --test             # Run Go tests with race detection and coverage
+./app.sh --test-frontend    # Run the dashboard JS tests (vitest; opt-in, needs node)
 ./app.sh --smoke            # Quick validation: vet + build check + short tests
-go test -race ./... && go vet ./...   # Pre-commit (mandatory)
+go test -race ./... && go vet ./...   # Pre-commit (mandatory for Go)
 ```
 
 **Nix (alternative to app.sh, for build + dev shell):**
@@ -55,23 +56,23 @@ On `go.sum` changes, update `vendorHash` in `flake.nix` (run `nix build .#onwatc
 
 **JS tests and lint (vitest + happy-dom, biome)**
 
-Dashboard JS tests run under vitest from `internal/web/frontend/`, next to the modules they import (`test/*.test.js`). New frontend tests go there, and the older node-driven Go tests (the ones that build a script and run it with `node`) should be migrated to it as they are touched. The CSS checks live there too: `test/css_menubar.test.js` mounts `static/menubar.css` in happy-dom and asserts the computed style (the attention ring's themed colours, the icon masks), `test/css_assets.test.js` scans both sheets' text for the files their `url()`s name, and the layout claims (settings tab order, providers panel, compact checkbox lists, page width) are measured in a real browser by `tests/e2e/tests/test_settings_layout.py`; the e2e suite runs in CI only, `./app.sh --test` does not run it.
+Dashboard JS tests run under vitest from `internal/web/frontend/`, next to the modules they import (`test/*.test.js`). New frontend tests go there, and the older node-driven Go tests (the ones that use `runNodeScript`) should be migrated to it as they are touched. The CSS checks live there too: `test/css_menubar.test.js` mounts `static/menubar.css` in happy-dom and asserts the computed style (the attention ring's themed colours, the icon masks), `test/css_assets.test.js` scans both sheets' text for the files their `url()`s name, and the layout claims (settings tab order, providers panel, compact checkbox lists, page width) are measured in a real browser by `tests/e2e/tests/test_settings_layout.py`; the e2e suite runs in CI only, `./app.sh --test` does not run it.
 
 > [!NOTE]
 > Node is only needed to run these tests, never to build: esbuild is a Go tool, so `./app.sh --build` and `--generate` need no node.
 
 ```bash
-cd internal/web/frontend && npm ci   # once, and when package-lock.json changes
+cd internal/web/frontend && npm ci --ignore-scripts   # once, and when package-lock.json changes
 npm run lint                         # biome check --error-on-warnings: lint, format and import order
 npm run format                       # biome check --write --linter-enabled=false: format and import order
 npm test                             # vitest run
 ```
 
-Biome lints `legacy.js`, `main.js`, `vitest.config.mjs` and `test/`, and formats all of them but `legacy.js`: it gets no formatting and only the rules in `plugins/` (no bare `toLocaleTimeString()`, and `initTimezoneBadge()` must be `async` and directly `await`ed: `plugins/no-bare-to-locale-time-string.grit`, `plugins/init-timezone-badge-async.grit`, `plugins/init-timezone-badge-awaited.grit`), because reformatting 14.8k lines would bury the diff and conflict with every upstream rebase. A module split out of `legacy.js` is linted and formatted from the start; only `legacy.js` is exempt. `menubar/legacy.js`, the popover page's script, is exempt the same way: it is the page's inline script dedented by the page's 8-space indent, template literals included (their indentation only aligns the HTML the script builds), minus the IIFE it wrapped itself in (the bundle provides one), with its data-block reader rewritten. A reformat would bury what the move changed and rewrite its double quotes to the configured single ones, so it keeps `legacy.js`'s treatment until the file is refactored.
+Biome lints `legacy.js`, `main.js`, `vitest.config.mjs` and `test/`, and formats all of them but `legacy.js`: it gets no formatting and only the rules in `plugins/` (no bare `toLocaleTimeString()`, and `initTimezoneBadge()` must be `async` and directly `await`ed: `plugins/no-bare-to-locale-time-string.grit`, `plugins/init-timezone-badge-async.grit`, `plugins/init-timezone-badge-awaited.grit`), because reformatting some 15k lines would bury the diff and conflict with every upstream rebase. A module split out of `legacy.js` is linted and formatted from the start; only `legacy.js` is exempt. `menubar/legacy.js`, the popover page's script, is exempt the same way: it is the page's inline script dedented by the page's 8-space indent, template literals included (their indentation only aligns the HTML the script builds), minus the IIFE it wrapped itself in (the bundle provides one), with its data-block reader rewritten. A reformat would bury what the move changed and rewrite its double quotes to the configured single ones, so it keeps `legacy.js`'s treatment until the file is refactored.
 
 `static/app.js` and `static/menubar.js` are both generated from `internal/web/frontend/` by esbuild and committed: the popover page loads `menubar.js`, the dashboard loads `app.js`, and neither page loads the other's bundle. Edit the sources under `frontend/` and run `./app.sh --generate` (or `go generate ./internal/web`); CI fails on a stale bundle.
 
-`./app.sh --test` lints and runs them after the Go suite, and skips them with a warning when npm is missing or node is older than 22.12 (the floor of vitest 5); CI runs them in the `Frontend tests` job on node 24. `legacy.js` has no exports yet, so a test imports it for its side effects and reads the functions it needs from `globalThis`: to test a new one, add its name to the `Object.assign(globalThis, ...)` block in `legacy.js` and run `./app.sh --generate` (or `go generate ./internal/web`). The menubar page's script (`menubar/legacy.js`) instead exports the names its tests drive, and its entry module (`menubar/main.js`) calls `init()`, so importing it starts no fetch and no timer; `test/menubar.js` mounts the page from `templates/menubar.html` before importing it. The tests read the source files, not the bundles; regenerating keeps the committed `static/app.js` and `static/menubar.js` in step, which CI checks. They run in vitest's `vmThreads` pool, so each file gets a fresh vm context: don't compare Node built-ins across the realm boundary (`instanceof Error` / `Array`), and `vmMemoryLimit` is the knob if the run starts recycling workers. The suite runs in `America/Los_Angeles`, set in `vitest.config.mjs` and not by the shell's `TZ`; a test whose instants depend on that zone calls `useTimezone('America/Los_Angeles')` from `test/timezone.js`.
+The Go pre-commit line above no longer covers these tests, so run `./app.sh --test-frontend` (or `--release`, which runs them too) when touching `internal/web/frontend/`; it lints with biome, then runs vitest. They are opt-in on purpose: `--test` stays Go only because npm runs as the developer, with access to the Keychain, `~/.claude` and provider API keys. `internal/web/frontend/.npmrc` sets `ignore-scripts=true` and CI installs with `npm ci --ignore-scripts`. `--test-frontend` fails clearly when npm is missing or node is older than 22.12 (the floor of vitest 5); CI runs them in the `Frontend tests` job on node 24. `legacy.js` has no exports yet, so a test imports it for its side effects and reads the functions it needs from `globalThis`: to test a new one, add its name to the `Object.assign(globalThis, ...)` block in `legacy.js` and run `./app.sh --generate` (or `go generate ./internal/web`). The menubar page's script (`menubar/legacy.js`) instead exports the names its tests drive, and its entry module (`menubar/main.js`) calls `init()`, so importing it starts no fetch and no timer; `test/menubar.js` mounts the page from `templates/menubar.html` before importing it. The tests read the source files, not the bundles; regenerating keeps the committed `static/app.js` and `static/menubar.js` in step, which CI checks. They run in vitest's `vmThreads` pool, so each file gets a fresh vm context: don't compare Node built-ins across the realm boundary (`instanceof Error` / `Array`), and `vmMemoryLimit` is the knob if the run starts recycling workers. The suite runs in `America/Los_Angeles`, set in `vitest.config.mjs` and not by the shell's `TZ`; a test whose instants depend on that zone calls `useTimezone('America/Los_Angeles')` from `test/timezone.js`.
 
 ## Guardrails
 
@@ -95,7 +96,7 @@ Biome lints `legacy.js`, `main.js`, `vitest.config.mjs` and `test/`, and formats
 5. Add to `internal/web/handlers.go` endpoints
 6. Update dashboard JS in `internal/web/frontend/` (add a module, import it from `main.js`), then run `./app.sh --generate`; `static/app.js` is generated and committed, never edited by hand
 
-**API Docs:** See `docs/` for provider-specific setup (COPILOT_SETUP.md, CODEX_SETUP.md, ANTIGRAVITY_SETUP.md, GEMINI_SETUP.md, CURSOR_SETUP.md, KIMI_SETUP.md, GROK_SETUP.md, MOONSHOT_SETUP.md, DEEPSEEK_SETUP.md, OPENCODE_SETUP.md, OLLAMA_SETUP.md, MUSE_SETUP.md, COMMANDCODE_SETUP.md, MISTRAL_SETUP.md, ZENMUX_SETUP.md, ALIBABA_SETUP.md) and WEBHOOK_SETUP.md for outbound HTTP notifications
+**API Docs:** See `docs/` for provider-specific setup (COPILOT_SETUP.md, CODEX_SETUP.md, ANTIGRAVITY_SETUP.md, GEMINI_SETUP.md, CURSOR_SETUP.md, KIMI_SETUP.md, GROK_SETUP.md, MOONSHOT_SETUP.md, DEEPSEEK_SETUP.md, OPENCODE_SETUP.md, OLLAMA_SETUP.md, MUSE_SETUP.md, COMMANDCODE_SETUP.md, MISTRAL_SETUP.md, ZENMUX_SETUP.md, ALIBABA_SETUP.md), ANTHROPIC_ACCOUNTS.md for multiple Claude accounts (local logins read-only, profile accounts owned) and WEBHOOK_SETUP.md for outbound HTTP notifications
 
 **Containers:** `IsDockerEnvironment()` in `config.go` detects Docker/K8s. Containers run foreground only.
 

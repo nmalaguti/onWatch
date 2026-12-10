@@ -41,8 +41,10 @@ func servedSettingsPage(t *testing.T) string {
 // double-quoted and may carry the BasePath prefix in any spacing; an absolute URL
 // is somebody else's asset and is skipped, while a local /static reference this
 // test cannot read is an error rather than a pass, so an unreadable form cannot
-// hide. Provider icons are built by a printf in dashboard.html, so they are not
-// literal URLs here (TestTemplates_ProviderTabIconsExist covers them).
+// hide. Provider tab icons name their file with a template variable in
+// dashboard.html, so they are not literal URLs here and are skipped by their
+// /static/icons/{{ prefix alone (TestTemplates_ProviderTabIconsExist renders
+// the page and covers them).
 func TestTemplates_StaticReferencesExist(t *testing.T) {
 	t.Parallel()
 
@@ -61,6 +63,9 @@ func TestTemplates_StaticReferencesExist(t *testing.T) {
 				continue
 			}
 			ref = basePath.ReplaceAllString(ref, "")
+			if strings.HasPrefix(ref, "/static/icons/{{") {
+				continue
+			}
 			if !strings.HasPrefix(ref, "/static/") {
 				t.Errorf("%s has a /static reference this test cannot read: %q", name, match[0])
 				continue
@@ -75,9 +80,9 @@ func TestTemplates_StaticReferencesExist(t *testing.T) {
 			}
 		}
 	}
-	// The floor is what the templates carry today (layout.html's nine and
-	// menubar.html's six), so a quoting change that stops the pattern matching
-	// cannot turn this into a pass that checks nothing.
+	// The floor sits below what layout.html and menubar.html carry today, so a
+	// quoting change that stops the pattern matching cannot turn this into a
+	// pass that checks nothing.
 	if found < 15 {
 		t.Errorf("only %d /static references found in the templates, want at least 15", found)
 	}

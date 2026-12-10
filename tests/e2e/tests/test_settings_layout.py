@@ -209,6 +209,13 @@ def _apply_density(page: Page, density: str) -> None:
     )
 
 
+def _layout_max_width(page: Page) -> float:
+    """The px cap the body's layout class gives the page (compact has none)."""
+    value = page.evaluate("() => getComputedStyle(document.body).getPropertyValue('--layout-max-width').trim()")
+    assert value.endswith("px"), value
+    return float(value.removesuffix("px"))
+
+
 def test_settings_main_uses_the_page_width(authenticated_page: Page) -> None:
     page = _panel(authenticated_page, 1000, "general").page
     narrow = _box(page.locator("main.settings-main"))["width"]
@@ -226,11 +233,18 @@ def test_settings_main_uses_the_page_width(authenticated_page: Page) -> None:
 
     # And it follows the density preference instead of a pin of its own: each of
     # the classes style.css defines has to move the column, which a hard
-    # max-width would not.
-    _apply_density(page, "wide")
-    assert abs(_box(main)["width"] - 1100) <= 4
-    _apply_density(page, "normal")
-    assert abs(_box(main)["width"] - 1400) <= 4
+    # max-width would not. The expected width is the class's own
+    # --layout-max-width, read from the page, so the test does not pin the
+    # number the design currently uses; the viewport is wider than every cap.
+    page = _panel(authenticated_page, 2200, "general").page
+    main = page.locator("main.settings-main")
+    capped = {}
+    for density in ("wide", "normal", "default"):
+        _apply_density(page, density)
+        cap = _layout_max_width(page)
+        assert abs(_box(main)["width"] - cap) <= 4, density
+        capped[density] = cap
+    assert capped["wide"] < capped["normal"]
     _apply_density(page, "compact")
     compact = _box(main)["width"]
     # Re-read the page: a scrollbar that comes or goes with the density would

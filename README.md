@@ -19,7 +19,7 @@ See history, get alerts, and open a local web dashboard before you hit throttlin
 
 **Compatibility & Docs**
 
-[![Version](https://img.shields.io/badge/Version-v2.14.18-0EA5E9?style=for-the-badge)](https://github.com/onllm-dev/onwatch/releases/tag/v2.14.18)
+[![Version](https://img.shields.io/badge/Version-v2.15.1-0EA5E9?style=for-the-badge)](https://github.com/onllm-dev/onwatch/releases/tag/v2.15.1)
 [![VS Code Marketplace](https://vsmarketplacebadges.dev/version-short/onllm-dev.onwatch.svg?style=for-the-badge&label=VS%20Code&logo=visualstudiocode&logoColor=white&color=007ACC)](https://marketplace.visualstudio.com/items?itemName=onllm-dev.onwatch)
 [![Go 1.25+](https://img.shields.io/badge/Go-1.25+-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev)
 [![Platform](https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows-orange?style=for-the-badge&logo=apple&logoColor=white)](#quick-start)
@@ -29,7 +29,7 @@ onWatch fills the gap between "current usage snapshot" and the historical, per-c
 
 It works with any tool that uses Synthetic, Z.ai, Anthropic, Codex, GitHub Copilot, MiniMax, Gemini CLI, Cursor, Grok, or Antigravity API keys, including **Cline**, **Roo Code**, **Kilo Code**, **Claude Code**, **Codex CLI**, **Cursor**, **GitHub Copilot**, **MiniMax Coding Plan**, **Grok CLI**, **Antigravity**, and others.
 
-**Zero telemetry. Single binary. All data stays on your machine.**
+**Zero telemetry. Single binary. Snapshots are stored locally; configured providers may receive API requests.**
 
 **Beta:** onWatch is currently in active development. Features and APIs may change as we refine the product.
 
@@ -188,7 +188,7 @@ It is a thin client: it needs the onWatch daemon running (steps above) and finds
 - **DeepSeek** -- Balance-based tracking for the DeepSeek platform API. Total, Granted, and Topped-Up balance cards with drop-rate trends. Set `DEEPSEEK_API_KEY`. See [DeepSeek Setup](docs/DEEPSEEK_SETUP.md).
 - **OpenCode Go** -- Subscription quota cards (5-Hour, Weekly, and Monthly when present) read from the plan's own meters (used and limit in USD) via the OpenCode console API, using a service-account key (`OPENCODE_GO_API_KEY`) or your browser session (`OPENCODE_GO_WORKSPACE_ID` + `OPENCODE_GO_AUTH_COOKIE`), with cycle history and deep insights. Separate from `OPENCODE_ENABLED`, which only feeds ChatGPT credentials into the Codex provider. See [OpenCode Setup](docs/OPENCODE_SETUP.md).
 - **Mistral** (beta) - Separate included API and Vibe Code allowances plus pay-as-you-go charges, with browser-cookie import or manual authentication. See [Mistral Setup](docs/MISTRAL_SETUP.md).
-- **Ollama Cloud** (beta) -- Included monthly usage in USD from the ollama.com API with plan-derived caps, per-model request counts, extra-usage spend, cycle history and insights. Set `OLLAMA_API_KEY`. See [Ollama Setup](docs/OLLAMA_SETUP.md).
+- **Ollama Cloud** (beta) -- Included-credit quotas or legacy session and weekly quotas, purchased-credit balance, Ollama-reported resets, and optional 7-day per-model usage history. Set `OLLAMA_API_KEY`. See [Ollama Setup](docs/OLLAMA_SETUP.md).
 - **Muse** -- Meta Muse coding-plan quota tracking (5-hour prompts + weekly usage) from the same subscription snapshot `muse /usage` shows, via one minimal probe per poll. Opt-in: set `MUSE_ENABLED=true` and onWatch uses the key `muse login` stored (macOS Keychain / login file), or set `META_API_KEY` directly. Tracking stays off until you opt in, because each poll spends a prompt from your own 5h window. See [Muse Setup](docs/MUSE_SETUP.md).
 - **Command Code** -- Credit balance plus the 5-hour and weekly rate-limit windows from the Command Code API, with billing-period cost, request and token totals. Auto-detected from the `cmd` CLI login (or the pi / OMP auth store); set `COMMAND_CODE_API_KEY` for Docker and headless hosts. Polling reads billing endpoints only, so it spends no credits. See [Command Code Setup](docs/COMMANDCODE_SETUP.md).
 - **Zenmux** - Subscription Flow quotas and personal account model usage aggregates from read-only Management APIs. Model history is aggregated, not individual request logs. Monthly quota usage and reset are not published. See [Zenmux Setup](docs/ZENMUX_SETUP.md).
@@ -246,7 +246,7 @@ The tray is currently in beta. Feedback is highly appreciated at [github.com/onl
 | **Solo developers & freelancers** using Claude Code, Cline, Roo Code, or Kilo Code with Anthropic/Synthetic/Z.ai/Codex/Copilot/MiniMax/Gemini CLI/Antigravity | Budget anxiety -- no visibility into quota burn rate, surprise throttling mid-task  | Real-time rate projections, historical trends, live countdowns so you never get throttled unexpectedly  |
 | **Small dev teams (3-20 people)** sharing API keys                                                                       | No shared visibility into who's consuming what, impossible to budget next month     | Shared dashboard with session tracking, cycle history for budget planning                               |
 | **DevOps & platform engineers**                                                                                          | Shadow AI usage with no FinOps for coding API subscriptions                         | Lightweight sidecar (<50 MB), SQLite data source for Grafana, REST API for monitoring stack integration |
-| **Privacy-conscious developers** in regulated industries                                                                 | Can't use SaaS analytics that phone home; need local, auditable monitoring          | Single binary, local SQLite, zero telemetry, GPL-3.0 source code, works air-gapped                      |
+| **Privacy-conscious developers** in regulated industries                                                                 | Can't use SaaS analytics that phone home; need local, auditable monitoring          | Single binary, local SQLite, zero telemetry, GPL-3.0 source code; provider APIs may require network access |
 | **Researchers & educators** on grants                                                                                    | Need per-session API cost attribution for grant reports and paper methodology       | Per-session usage tracking, historical export via SQLite                                                |
 | **Budget-conscious API users** paying $3-$60/month                                                                       | Every request matters; no way to know if plan is underutilized or budget is at risk | Usage insights, plan capacity analysis, upgrade/downgrade recommendations via data                      |
 
@@ -265,6 +265,8 @@ Set `ZAI_API_KEY` in your `.env`. onWatch polls the Z.ai `/monitor/usage/quota/l
 ### How do I track my Anthropic (Claude Code) usage?
 
 onWatch auto-detects your Claude Code credentials from the system keychain (macOS) or keyring/file (Linux). Just install and run -- if Claude Code is installed, Anthropic tracking is offered automatically. You can also set `ANTHROPIC_TOKEN` manually in your `.env`. Anthropic quotas are dynamic (5-Hour, 7-Day, Monthly, etc.) and displayed as utilization percentages. OAuth tokens are automatically refreshed before expiry, and onWatch gracefully handles auth failures with automatic retry when new credentials are detected.
+
+Several Claude logins are tracked separately. onWatch refreshes the token of the System default login (`~/.claude`) and only reads the others. Profile managers such as orca work as-is, a `/login` switch inside `~/.claude` keeps each account's history apart, and dirs you run with `CLAUDE_CONFIG_DIR` yourself go in `ANTHROPIC_CONFIG_DIRS`. For an account that is not logged in here, add `ANTHROPIC_TOKEN_<NAME>` (plus optional `ANTHROPIC_REFRESH_TOKEN_<NAME>`) or drop a Claude Code `.credentials.json` into `<data dir>/anthropic-profiles/<name>.json`. See [docs/ANTHROPIC_ACCOUNTS.md](docs/ANTHROPIC_ACCOUNTS.md).
 
 ### How do I track my Codex usage?
 
@@ -301,7 +303,7 @@ Yes. onWatch monitors the API provider (Synthetic, Z.ai, Anthropic, Codex, GitHu
 
 ### Does onWatch send any data to external servers?
 
-No. Zero telemetry. All data stays in a local SQLite file. The only outbound calls are to the Synthetic, Z.ai, Anthropic, Codex, GitHub Copilot, MiniMax, Gemini CLI, Cursor, Grok, and Antigravity quota APIs you configure (Antigravity connects to localhost only). Fully auditable on [GitHub](https://github.com/onllm-dev/onwatch) (GPL-3.0).
+onWatch sends authenticated requests to the provider APIs you configure, including Ollama Cloud at `ollama.com`. Snapshots are stored in a local SQLite file, and onWatch sends no telemetry. Antigravity connects to localhost only. Fully auditable on [GitHub](https://github.com/onllm-dev/onwatch) (GPL-3.0).
 
 ### How much memory does onWatch use?
 
@@ -354,6 +356,9 @@ Additional environment variables:
 | Variable                 | Description                                            |
 | ------------------------ | ------------------------------------------------------ |
 | `ANTHROPIC_TOKEN`        | Anthropic OAuth token (auto-detected from Claude Code) |
+| `ANTHROPIC_TOKEN_<NAME>` | Extra Anthropic account `<name>` (see [ANTHROPIC_ACCOUNTS.md](docs/ANTHROPIC_ACCOUNTS.md)) |
+| `ANTHROPIC_REFRESH_TOKEN_<NAME>` | Optional OAuth refresh token for account `<name>` |
+| `ANTHROPIC_CONFIG_DIRS`  | Extra Claude config dirs (`CLAUDE_CONFIG_DIR` logins), comma-separated |
 | `ANTHROPIC_AUTO_START_5H` | `true` to auto-start the Claude five-hour session (Beta, default off) |
 | `ANTHROPIC_STARTER_MODEL` | Model for the auto-start turn (default `haiku`)        |
 | `ANTHROPIC_STARTER_CLI_PATH` | Path to the `claude` CLI if it is not on `PATH`     |
@@ -387,8 +392,8 @@ Additional environment variables:
 | `MISTRAL_BROWSER_PROFILE` | Browser profile path/name; Firefox supports `::container=ID` |
 | `MISTRAL_RETENTION`      | How long Mistral rows are kept in SQLite (default: `2160h` = 90 days, `0` disables pruning) |
 | `OLLAMA_API_KEY`         | Ollama Cloud API key from ollama.com/settings/keys (enables usage tracking)|
-| `OLLAMA_MONTHLY_LIMIT`   | Ollama included usage cap in USD (0 = derive from plan)|
-| `OLLAMA_RESET_DAY`       | Ollama reset day of month, 1-31 (0 = learn from the first observed reset, starting from the account anniversary)|
+| `OLLAMA_MONTHLY_LIMIT`   | Override the monthly included-credit quota limit in USD (unset/0 = API unless set in dashboard; no effect on legacy session/weekly windows) |
+| `OLLAMA_RESET_DAY`       | Override the monthly included-credit reset day, 1-31, at 00:00 UTC (unset/0 = API unless set in dashboard; no effect on legacy session/weekly windows) |
 | `META_API_KEY`           | Meta Muse API key. Setting it opts in to Muse tracking (otherwise the key from `muse login` is used once `MUSE_ENABLED=true`)|
 | `META_MUSE_MODEL`        | Muse usage-probe model (default: Muse settings model, else `muse-spark-1.3`)|
 | `MUSE_ENABLED`           | Opt in to Muse tracking (`true`), or disable it even with credentials present (`false`). Off by default: each poll spends a prompt from your 5h window|
@@ -416,7 +421,7 @@ Additional environment variables:
 | `ONWATCH_LOG_LEVEL`      | Log level: debug, info, warn, error                    |
 | `ONWATCH_HOST`           | Bind address (default: `0.0.0.0`, reachable from your network). Set `127.0.0.1` to keep the dashboard local |
 | `ONWATCH_AUTH_MODE`      | `local` (default) or `trusted_proxy` (SSO via reverse proxy, see [docs/TRUSTED_PROXY_AUTH.md](docs/TRUSTED_PROXY_AUTH.md)) |
-| `ONWATCH_TRUSTED_PROXY_CIDRS` | Comma-separated CIDRs/IPs allowed to assert identity headers (required for `trusted_proxy`) |
+| `ONWATCH_TRUSTED_PROXY_CIDRS` | Comma-separated CIDRs/IPs allowed to assert identity and forwarding (`X-Forwarded-For`, `X-Real-Ip`) headers (required for `trusted_proxy`; loopback peers are always trusted for forwarding headers). Each trusted proxy must append to or overwrite `X-Forwarded-For`, see [docs/TRUSTED_PROXY_AUTH.md](docs/TRUSTED_PROXY_AUTH.md#client-ip-and-rate-limiting) |
 | `ONWATCH_TRUSTED_USER_HEADER` | Identity header set by the proxy (default: `X-Forwarded-User`) |
 | `ONWATCH_API_INTEGRATIONS_ENABLED` | Enable or disable API Integrations ingestion (default: `true`) |
 | `ONWATCH_API_INTEGRATIONS_DIR`     | Directory onWatch tails for API Integrations JSONL events |
@@ -482,7 +487,7 @@ Or click the update badge in the dashboard footer when a new version is availabl
 
 `onwatch update` always leaves onWatch running: if the daemon was stopped (after a reboot, say), the update starts it rather than exiting silently.
 
-The binary validates downloaded updates by checking executable magic bytes (ELF, Mach-O, PE) before replacing itself.
+Before replacing itself, onWatch checks a downloaded update against the release's `SHA256SUMS` and its executable magic bytes (ELF, Mach-O, PE), and refuses a download over 200 MiB. A failed check leaves the installed binary untouched.
 
 **If a self-update fails to restart**, the new binary is already on disk - just restart the service manually:
 
@@ -624,6 +629,9 @@ Copy `.env.docker.example` to `.env` and set provider keys as needed. onWatch ca
 | `ZAI_API_KEY`           | Z.ai API key                               | --         |
 | `ZAI_REGION`            | Z.ai region: `global` (default) or `cn`    | `global`   |
 | `ANTHROPIC_TOKEN`       | Anthropic token (auto-detected if not set) | --         |
+| `ANTHROPIC_TOKEN_<NAME>` | Extra Anthropic account (multi-account)   | --         |
+| `ANTHROPIC_REFRESH_TOKEN_<NAME>` | Refresh token for account `<name>` (optional) | -- |
+| `ANTHROPIC_CONFIG_DIRS` | Extra Claude config dirs, comma-separated | -- |
 | `CODEX_TOKEN`           | Codex OAuth access token (recommended; required for Codex-only) | -- |
 | `MINIMAX_API_KEY`       | MiniMax Coding Plan API key                | --         |
 | `MINIMAX_REGION`        | MiniMax region: `global` (default) or `cn` | `global`   |
